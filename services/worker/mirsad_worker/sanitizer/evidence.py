@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, cast
 
 from .core import sanitize_body, sanitize_header_items, sanitize_url
 
@@ -99,6 +99,61 @@ def sanitize_exchange(
     document["response"]["headers"] = []
     document["request"]["url"] = TRUNCATED_MARKER
     return document
+
+
+def cap_evidence_document(
+    document: Mapping[str, Any],
+    *,
+    max_chars: int = MAX_EVIDENCE_CHARS,
+) -> dict[str, Any]:
+    """Return a JSON-compatible copy of a *sanitized* evidence document.
+
+    The caller must sanitize first. This function only enforces the storage
+    budget (``findings.evidence`` is jsonb ≤ 50 KB) by clipping already-safe
+    string values. Clipping after sanitization cannot expose an original
+    secret because no original value is present.
+    """
+
+    if max_chars < 1:
+        raise ValueError("max_chars must be positive")
+
+    candidate = _json_copy(document)
+    if _serialized_length(candidate) <= max_chars:
+        return candidate
+
+    for limit in (MAX_BODY_CHARS, 8_000, 4_000, 2_000, 1_000, 512, 256, 0):
+        candidate = cast(dict[str, Any], _truncate_strings(candidate, limit))
+        if _serialized_length(candidate) <= max_chars:
+            return candidate
+
+    minimal: dict[str, Any] = {
+        "truncated": True,
+        "reason": "evidence_size_cap",
+    }
+    return minimal
+
+
+def _json_copy(document: Mapping[str, Any]) -> dict[str, Any]:
+    """Round-trip through JSON so the result is valid for a jsonb column."""
+
+    decoded = json.loads(
+        json.dumps(document, ensure_ascii=False, sort_keys=True, default=str)
+    )
+    if not isinstance(decoded, dict):
+        raise TypeError("evidence document must serialize to a JSON object")
+    return cast(dict[str, Any], decoded)
+
+
+def _truncate_strings(value: Any, limit: int) -> Any:
+    if isinstance(value, str):
+        return _clip(value, limit)
+    if isinstance(value, Mapping):
+        return {
+            str(key): _truncate_strings(item, limit) for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_truncate_strings(item, limit) for item in value]
+    return value
 
 
 def _header_items(headers: HeaderSource | None) -> Iterable[tuple[str, str]]:

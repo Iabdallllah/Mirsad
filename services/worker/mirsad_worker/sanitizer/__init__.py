@@ -20,6 +20,7 @@ from .core import (
 )
 from .evidence import (
     MAX_EVIDENCE_CHARS,
+    cap_evidence_document,
     sanitize_exchange,
     sanitize_request,
     sanitize_response,
@@ -47,6 +48,7 @@ __all__ = [
     "REDACTED_PRIVATE_KEY",
     "is_sensitive_key",
     "luhn_valid",
+    "cap_evidence_document",
     "sanitize_body",
     "sanitize_bytes",
     "sanitize_data",
