@@ -305,17 +305,28 @@ class PlaybookEngine:
             )
         if baseline.status_code in {401, 403}:
             return EndpointScanResult(
-                outcome=CoverageOutcome.SCANNED,
+                outcome=CoverageOutcome.SKIPPED,
                 tests_run=counter.count,
                 findings=tuple(findings),
+                reason=SkipReason.AUTH_REQUIRED,
+                status_code=baseline.status_code,
+            )
+
+        if baseline.status_code >= 500:
+            return EndpointScanResult(
+                outcome=CoverageOutcome.FAILED,
+                tests_run=counter.count,
+                findings=tuple(findings),
+                reason=SkipReason.REQUEST_ERROR,
                 status_code=baseline.status_code,
             )
 
         if method not in _INJECTION_METHODS or baseline.status_code >= 400:
             return EndpointScanResult(
-                outcome=CoverageOutcome.SCANNED,
+                outcome=CoverageOutcome.SKIPPED,
                 tests_run=counter.count,
                 findings=tuple(findings),
+                reason=SkipReason.NOT_APPLICABLE,
                 status_code=baseline.status_code,
             )
 

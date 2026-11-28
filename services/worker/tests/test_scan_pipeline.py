@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from mirsad_worker.coverage import SkipReason
+from mirsad_worker.coverage import CoverageOutcome, SkipReason
 from mirsad_worker.egress import ScanMode
 from mirsad_worker.findings import Confidence, VulnType
 from mirsad_worker.scan import DeterministicScanEngine
@@ -55,6 +55,7 @@ def _configure_site(site: MockSite) -> None:
                   <a href="/search?q=hello">Search</a>
                   <a href="/users/1">User</a>
                   <a href="/docs">Docs</a>
+                  <a href="/private">Private</a>
                   <a href="/logout">Logout</a>
                   <form action="/login" method="post"><input name="name"></form>
                   <script src="/assets/app.css"></script>
@@ -64,6 +65,7 @@ def _configure_site(site: MockSite) -> None:
         ),
     )
     site.add("/docs", _html("<html><body>Documentation</body></html>"))
+    site.add("/private", _html("<html><body>Unauthorized</body></html>", status=401))
     site.add("/logout", _html("<html><body>Bye</body></html>"))
 
     def users(
@@ -295,3 +297,21 @@ async def test_scan_caps_cleanly_at_the_time_budget(site: MockSite) -> None:
     assert result.coverage.capped is True
     assert result.coverage.cap_reason is SkipReason.TIME_BUDGET_EXHAUSTED
     assert result.findings == ()
+
+
+@pytest.mark.asyncio
+async def test_auth_required_endpoint_is_reported_as_skipped(site: MockSite) -> None:
+    _configure_site(site)
+    result = await _engine(site).run()
+
+    entry = next(
+        entry for entry in result.coverage.entries if entry.path == "/private"
+    )
+    assert entry.outcome is CoverageOutcome.SKIPPED
+    assert entry.reason is SkipReason.AUTH_REQUIRED
+    assert entry.status_code == 401
+    assert all(
+        finding.endpoint_path != "/private"
+        for finding in result.findings
+        if finding.vuln_type is VulnType.SQL_INJECTION
+    )
