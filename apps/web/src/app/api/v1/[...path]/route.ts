@@ -1,29 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getUpstreamApiBaseUrl } from "@/lib/api/server";
+import {
+  buildForwardHeaders,
+  buildResponseHeaders,
+  buildSafeProxyPath,
+  isAllowedMethod,
+  resolveLockedUpstreamUrl,
+  sanitizeRequestId,
+} from "@/lib/api/proxy";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
-
-const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
-const ALLOWED_RESOURCES = new Set(["me", "domains", "scans", "findings"]);
-
-function validatePathSegments(segments: string[]): string | null {
-  if (!segments.length || !ALLOWED_RESOURCES.has(segments[0])) return null;
-  for (const segment of segments) {
-    if (
-      !segment ||
-      segment === "." ||
-      segment === ".." ||
-      segment.includes("/") ||
-      segment.includes("\\") ||
-      segment.includes("://") ||
-      /[\r\n]/.test(segment)
-    ) {
-      return null;
-    }
-  }
-  return segments.map((segment) => encodeURIComponent(segment)).join("/");
-}
 
 function errorResponse(status: number, code: string, message: string, requestId: string) {
   return NextResponse.json(
@@ -37,7 +24,10 @@ function errorResponse(status: number, code: string, message: string, requestId:
     },
     {
       status,
-      headers: { "x-request-id": requestId },
+      headers: {
+        "x-request-id": requestId,
+        "cache-control": "no-store",
+      },
     },
   );
 }
@@ -46,13 +36,13 @@ async function handleProxy(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
-  const requestId = request.headers.get("x-request-id") || crypto.randomUUID();
-  if (!ALLOWED_METHODS.has(request.method)) {
+  const requestId = sanitizeRequestId(request.headers.get("x-request-id"));
+  if (!isAllowedMethod(request.method)) {
     return errorResponse(405, "METHOD_NOT_ALLOWED", "Method not allowed.", requestId);
   }
 
   const { path } = await context.params;
-  const safePath = validatePathSegments(path);
+  const safePath = buildSafeProxyPath(path);
   if (!safePath) {
     return errorResponse(400, "BAD_REQUEST", "Invalid API path.", requestId);
   }
@@ -70,26 +60,35 @@ async function handleProxy(
   } = await supabase.auth.getSession();
   const token = session?.access_token;
   if (!token) {
-    return errorResponse(401, "UNAUTHENTICATED", "Session token missing. Sign in again.", requestId);
+    return errorResponse(
+      401,
+      "UNAUTHENTICATED",
+      "Session token missing. Sign in again.",
+      requestId,
+    );
   }
 
-  const upstreamUrl = new URL(`${getUpstreamApiBaseUrl()}/${safePath}`);
-  upstreamUrl.search = request.nextUrl.search;
+  let upstreamUrl: URL;
+  try {
+    upstreamUrl = resolveLockedUpstreamUrl(
+      getUpstreamApiBaseUrl(),
+      safePath,
+      request.nextUrl.search,
+    );
+  } catch {
+    return errorResponse(
+      503,
+      "DEPENDENCY_UNAVAILABLE",
+      "API upstream URL configuration is invalid.",
+      requestId,
+    );
+  }
 
-  const forwardHeaders = new Headers({
-    Authorization: `Bearer ${token}`,
-    Accept: "application/json",
-    "x-request-id": requestId,
+  const forwardHeaders = buildForwardHeaders({
+    accessToken: token,
+    requestId,
+    incomingHeaders: request.headers,
   });
-
-  const contentType = request.headers.get("content-type");
-  if (contentType) {
-    forwardHeaders.set("Content-Type", contentType);
-  }
-  const idempotencyKey = request.headers.get("idempotency-key");
-  if (idempotencyKey) {
-    forwardHeaders.set("Idempotency-Key", idempotencyKey);
-  }
 
   let body: string | undefined;
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -104,6 +103,7 @@ async function handleProxy(
       headers: forwardHeaders,
       body,
       cache: "no-store",
+      redirect: "manual",
     });
   } catch {
     return errorResponse(
@@ -114,15 +114,16 @@ async function handleProxy(
     );
   }
 
-  const responseHeaders = new Headers();
-  responseHeaders.set(
-    "x-request-id",
-    upstream.headers.get("x-request-id") ?? requestId,
-  );
-  const upstreamType = upstream.headers.get("content-type");
-  if (upstreamType) {
-    responseHeaders.set("content-type", upstreamType);
+  if (upstream.status >= 300 && upstream.status < 400) {
+    return errorResponse(
+      502,
+      "BAD_GATEWAY",
+      "Unexpected redirect from upstream API.",
+      requestId,
+    );
   }
+
+  const responseHeaders = buildResponseHeaders(upstream.headers, requestId);
 
   if (upstream.status === 204) {
     return new Response(null, { status: 204, headers: responseHeaders });
