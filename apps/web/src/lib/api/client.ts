@@ -1,0 +1,303 @@
+import type {
+  DomainAuthConfigIn,
+  DomainAuthConfigSummaryOut,
+  DomainConsentIn,
+  DomainConsentOut,
+  DomainCreateIn,
+  DomainListOut,
+  DomainOut,
+  DomainUpdateIn,
+  DomainVerifyIn,
+  DomainVerifyOut,
+  FindingListOut,
+  FindingOut,
+  FindingUpdateIn,
+  ListDomainScansQuery,
+  ListFindingsQuery,
+  ListScanEventsQuery,
+  MeOut,
+  ScanCreateIn,
+  ScanCreateOut,
+  ScanEventListOut,
+  ScanListOut,
+  ScanOut,
+  VerificationDetailOut,
+} from "./types";
+
+/**
+ * Active Rules of Engagement version accepted by services/api (services/api/app/config.py).
+ */
+export const ACTIVE_CONSENT_VERSION = "2026-11-v1";
+
+export type ApiErrorEnvelope = {
+  error: {
+    code: string;
+    message: string;
+    details?: Record<string, unknown>;
+    request_id?: string;
+  };
+};
+
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details: Record<string, unknown>;
+  readonly requestId: string;
+
+  constructor(params: {
+    status: number;
+    code: string;
+    message: string;
+    details?: Record<string, unknown>;
+    requestId?: string;
+  }) {
+    super(params.message);
+    this.name = "ApiClientError";
+    this.status = params.status;
+    this.code = params.code;
+    this.details = params.details ?? {};
+    this.requestId = params.requestId ?? "unknown";
+  }
+}
+
+export function isApiClientError(err: unknown): err is ApiClientError {
+  return err instanceof ApiClientError;
+}
+
+export type CreateApiClientOptions = {
+  baseUrl?: string;
+  getAccessToken?: () => Promise<string | null> | string | null;
+  fetchFn?: typeof fetch;
+};
+
+function buildQuery(params?: Record<string, string | number | null | undefined>): string {
+  if (!params) return "";
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") {
+      search.set(key, String(value));
+    }
+  }
+  const encoded = search.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+async function parseErrorResponse(response: Response): Promise<ApiClientError> {
+  const headerRequestId = response.headers.get("x-request-id") ?? undefined;
+  let parsed: Partial<ApiErrorEnvelope> | null = null;
+  try {
+    parsed = (await response.json()) as Partial<ApiErrorEnvelope>;
+  } catch {
+    parsed = null;
+  }
+
+  const envelope = parsed?.error;
+  if (envelope && typeof envelope.code === "string" && typeof envelope.message === "string") {
+    return new ApiClientError({
+      status: response.status,
+      code: envelope.code,
+      message: envelope.message,
+      details:
+        envelope.details && typeof envelope.details === "object" ? envelope.details : {},
+      requestId: envelope.request_id ?? headerRequestId ?? "unknown",
+    });
+  }
+
+  return new ApiClientError({
+    status: response.status,
+    code: response.status === 401 ? "UNAUTHENTICATED" : "REQUEST_FAILED",
+    message: response.statusText || `Request failed (${response.status}).`,
+    requestId: headerRequestId ?? "unknown",
+  });
+}
+
+export function createApiClient(options: CreateApiClientOptions = {}) {
+  const baseUrl = (options.baseUrl ?? "/api/v1").replace(/\/+$/, "");
+  const fetchImpl = options.fetchFn ?? fetch;
+
+  async function request<T>(
+    method: string,
+    path: string,
+    init?: {
+      body?: unknown;
+      headers?: Record<string, string>;
+      query?: Record<string, string | number | null | undefined>;
+    },
+  ): Promise<T> {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      ...(init?.headers ?? {}),
+    };
+
+    if (options.getAccessToken) {
+      const token = await options.getAccessToken();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    }
+
+    let serializedBody: string | undefined;
+    if (init?.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      serializedBody = JSON.stringify(init.body);
+    }
+
+    const url = `${baseUrl}${path}${buildQuery(init?.query)}`;
+    const response = await fetchImpl(url, {
+      method,
+      headers,
+      body: serializedBody,
+      cache: "no-store",
+    });
+
+    if (!response.ok) {
+      throw await parseErrorResponse(response);
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    return (await response.json()) as T;
+  }
+
+  return {
+    getMe(): Promise<MeOut> {
+      return request<MeOut>("GET", "/me");
+    },
+
+    listDomains(): Promise<DomainListOut> {
+      return request<DomainListOut>("GET", "/domains");
+    },
+
+    createDomain(body: DomainCreateIn): Promise<DomainOut> {
+      return request<DomainOut>("POST", "/domains", { body });
+    },
+
+    getDomain(domainId: string): Promise<DomainOut> {
+      return request<DomainOut>("GET", `/domains/${encodeURIComponent(domainId)}`);
+    },
+
+    updateDomain(domainId: string, body: DomainUpdateIn): Promise<DomainOut> {
+      return request<DomainOut>("PATCH", `/domains/${encodeURIComponent(domainId)}`, {
+        body,
+      });
+    },
+
+    deleteDomain(domainId: string): Promise<void> {
+      return request<void>("DELETE", `/domains/${encodeURIComponent(domainId)}`);
+    },
+
+    getDomainVerification(domainId: string): Promise<VerificationDetailOut> {
+      return request<VerificationDetailOut>(
+        "GET",
+        `/domains/${encodeURIComponent(domainId)}/verification`,
+      );
+    },
+
+    verifyDomain(domainId: string, body: DomainVerifyIn): Promise<DomainVerifyOut> {
+      return request<DomainVerifyOut>(
+        "POST",
+        `/domains/${encodeURIComponent(domainId)}/verify`,
+        { body },
+      );
+    },
+
+    recordDomainConsent(
+      domainId: string,
+      body: DomainConsentIn,
+    ): Promise<DomainConsentOut> {
+      return request<DomainConsentOut>(
+        "POST",
+        `/domains/${encodeURIComponent(domainId)}/consent`,
+        { body },
+      );
+    },
+
+    setDomainAuthConfig(
+      domainId: string,
+      body: DomainAuthConfigIn,
+    ): Promise<DomainAuthConfigSummaryOut> {
+      return request<DomainAuthConfigSummaryOut>(
+        "PUT",
+        `/domains/${encodeURIComponent(domainId)}/auth-config`,
+        { body },
+      );
+    },
+
+    deleteDomainAuthConfig(domainId: string): Promise<void> {
+      return request<void>(
+        "DELETE",
+        `/domains/${encodeURIComponent(domainId)}/auth-config`,
+      );
+    },
+
+    listDomainScans(
+      domainId: string,
+      query?: ListDomainScansQuery,
+    ): Promise<ScanListOut> {
+      return request<ScanListOut>(
+        "GET",
+        `/domains/${encodeURIComponent(domainId)}/scans`,
+        { query },
+      );
+    },
+
+    createScan(
+      domainId: string,
+      body: ScanCreateIn,
+      opts?: { idempotencyKey?: string },
+    ): Promise<ScanCreateOut> {
+      const headers: Record<string, string> = {};
+      if (opts?.idempotencyKey) {
+        headers["Idempotency-Key"] = opts.idempotencyKey;
+      }
+      return request<ScanCreateOut>(
+        "POST",
+        `/domains/${encodeURIComponent(domainId)}/scans`,
+        { body, headers },
+      );
+    },
+
+    getScan(scanId: string): Promise<ScanOut> {
+      return request<ScanOut>("GET", `/scans/${encodeURIComponent(scanId)}`);
+    },
+
+    cancelScan(scanId: string): Promise<ScanOut> {
+      return request<ScanOut>("POST", `/scans/${encodeURIComponent(scanId)}/cancel`);
+    },
+
+    listScanEvents(
+      scanId: string,
+      query?: ListScanEventsQuery,
+    ): Promise<ScanEventListOut> {
+      return request<ScanEventListOut>(
+        "GET",
+        `/scans/${encodeURIComponent(scanId)}/events`,
+        { query },
+      );
+    },
+
+    listFindings(query?: ListFindingsQuery): Promise<FindingListOut> {
+      return request<FindingListOut>("GET", "/findings", { query });
+    },
+
+    getFinding(findingId: string): Promise<FindingOut> {
+      return request<FindingOut>("GET", `/findings/${encodeURIComponent(findingId)}`);
+    },
+
+    updateFindingStatus(
+      findingId: string,
+      body: FindingUpdateIn,
+    ): Promise<FindingOut> {
+      return request<FindingOut>("PATCH", `/findings/${encodeURIComponent(findingId)}`, {
+        body,
+      });
+    },
+  };
+}
+
+export type MirsadApiClient = ReturnType<typeof createApiClient>;
+
+/** Browser-safe client that targets the same-origin Next.js /api/v1 BFF proxy. */
+export const browserApiClient = createApiClient({ baseUrl: "/api/v1" });
