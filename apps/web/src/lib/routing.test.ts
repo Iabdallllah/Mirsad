@@ -37,6 +37,12 @@ describe("decideRoute", () => {
       action: "allow",
     });
   });
+
+  it("never redirects /api/* routes to HTML sign-in", () => {
+    expect(decideRoute({ pathname: "/api/v1/domains", authenticated: false })).toEqual({
+      action: "allow",
+    });
+  });
 });
 
 describe("safeNextPath", () => {

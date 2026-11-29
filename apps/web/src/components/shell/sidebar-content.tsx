@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { DomainSelector } from "@/components/shell/domain-selector";
 import { NavLinks } from "@/components/shell/nav-links";
 import { QuotaMeter } from "@/components/shell/quota-meter";
@@ -21,7 +22,9 @@ export function SidebarContent({
   return (
     <div className="flex h-full flex-col gap-6">
       <div>
-        <DomainSelector domains={domains} onNavigate={onNavigate} />
+        <Suspense fallback={null}>
+          <DomainSelector domains={domains} onNavigate={onNavigate} />
+        </Suspense>
       </div>
       <div onClick={onNavigate}>
         <NavLinks onNavigate={onNavigate} />

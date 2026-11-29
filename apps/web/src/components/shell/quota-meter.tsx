@@ -35,7 +35,7 @@ export function QuotaMeter({ used, limit }: QuotaMeterProps) {
           ? "Quota reached — scans pause until the reset date."
           : state === "warning"
             ? "Approaching the monthly scan limit."
-            : "5 scans per month, shared across domains."}
+            : `${limit} scans per month, shared across domains.`}
       </p>
     </div>
   );

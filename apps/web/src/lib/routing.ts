@@ -11,6 +11,10 @@ export type RouteDecision =
 
 const PUBLIC_PREFIXES = ["/auth", "/terms", "/privacy"] as const;
 
+export function isApiPath(pathname: string): boolean {
+  return pathname === "/api" || pathname.startsWith("/api/");
+}
+
 export function isPublicPath(pathname: string): boolean {
   if (pathname === "/sign-in") return true;
   return PUBLIC_PREFIXES.some(
@@ -24,6 +28,9 @@ export function decideRoute(input: {
 }): RouteDecision {
   const { pathname, authenticated } = input;
 
+  if (isApiPath(pathname)) {
+    return { action: "allow" };
+  }
   if (authenticated && pathname === "/sign-in") {
     return { action: "redirect", pathname: "/dashboard" };
   }
