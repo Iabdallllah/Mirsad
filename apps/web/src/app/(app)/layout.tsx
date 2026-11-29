@@ -1,56 +1,44 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getServerApiClient } from "@/lib/api/server";
 import { MobileDrawer } from "@/components/shell/mobile-drawer";
 import { DomainSelector } from "@/components/shell/domain-selector";
 import { SidebarContent } from "@/components/shell/sidebar-content";
 
+export const dynamic = "force-dynamic";
+
 /**
- * Authenticated app shell (design.md §4.2): fixed 264px sidebar ≥1024px,
- * drawer below. Session comes from Supabase cookies; RLS scopes every query
- * to the signed-in owner.
+ * Authenticated app shell (design.md §4.2): fixed 264px sidebar >=1024px,
+ * drawer below. Session comes from Supabase cookies; workspace and domain data
+ * come from FastAPI /api/v1/me and /api/v1/domains.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { api, userId, email: userEmail } = await getServerApiClient();
 
-  if (!user) {
+  if (!userId) {
     redirect("/sign-in");
   }
 
-  const { data: membership } = await supabase
-    .from("workspace_members")
-    .select("workspace_id, role")
-    .eq("user_id", user.id)
-    .order("created_at")
-    .limit(1)
-    .maybeSingle();
+  let domainOptions: { id: string; name: string }[] = [];
+  let scansUsed = 0;
+  let scansLimit = 5;
+  let displayEmail = userEmail ?? "GitHub user";
 
-  const workspaceId = membership?.workspace_id ?? null;
-
-  const [{ data: domains }, { data: limits }] = workspaceId
-    ? await Promise.all([
-        supabase
-          .from("domains")
-          .select("id, name")
-          .eq("workspace_id", workspaceId)
-          .order("name"),
-        supabase
-          .from("plan_limits")
-          .select("scans_used, scans_per_month")
-          .eq("workspace_id", workspaceId)
-          .maybeSingle(),
-      ])
-    : [{ data: [] }, { data: null }];
-
-  const domainOptions = (domains ?? []).map((domain) => ({
-    id: domain.id as string,
-    name: domain.name as string,
-  }));
-  const email = user.email ?? "GitHub user";
-  const scansUsed = (limits?.scans_used as number | undefined) ?? 0;
-  const scansLimit = (limits?.scans_per_month as number | undefined) ?? 5;
+  try {
+    const [me, domains] = await Promise.all([api.getMe(), api.listDomains()]);
+    displayEmail = me.user.github_username
+      ? `@${me.user.github_username}`
+      : me.user.email ?? displayEmail;
+    scansUsed = me.usage.scans_used;
+    scansLimit = me.usage.scans_per_month;
+    domainOptions = domains.items.map((domain) => ({
+      id: domain.id,
+      name: domain.name,
+    }));
+  } catch {
+    // Graceful shell fallback so page-level error boundaries/ErrorStates can
+    // display retryable request IDs without crashing the layout chrome.
+  }
 
   return (
     <div className="min-h-dvh">
@@ -65,7 +53,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <p className="font-display text-xl font-bold tracking-tight text-text">Mirsad</p>
         <div className="mt-6 flex-1">
           <SidebarContent
-            email={email}
+            email={displayEmail}
             domains={domainOptions}
             scansUsed={scansUsed}
             scansLimit={scansLimit}
@@ -78,7 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="flex items-center gap-3 lg:hidden">
             <MobileDrawer>
               <SidebarContent
-                email={email}
+                email={displayEmail}
                 domains={domainOptions}
                 scansUsed={scansUsed}
                 scansLimit={scansLimit}
@@ -87,7 +75,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <p className="font-display text-lg font-bold text-text">Mirsad</p>
             {domainOptions.length > 0 ? (
               <div className="ml-auto">
-                <DomainSelector domains={domainOptions} compact />
+                <Suspense fallback={null}>
+                  <DomainSelector domains={domainOptions} compact />
+                </Suspense>
               </div>
             ) : null}
           </div>
