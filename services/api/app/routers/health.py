@@ -16,7 +16,7 @@ from app.db import get_pool
 from app.errors import ApiError
 from app.schemas import HealthOut, ReadyChecks, ReadyOut
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("mirsad.api")
 
 router = APIRouter(tags=["health"])
 
@@ -36,13 +36,25 @@ async def ready(request: Request) -> JSONResponse:
 
     database_ok = False
     queue_ok = False
+    worker_state = "not_deployed"
     try:
         async with pool.acquire() as conn:
             await conn.fetchval("select 1")
             database_ok = True
-            # Queue table exists and is queryable (worker consumption is Phase 1).
             await conn.fetchval("select count(*) from public.scan_jobs where status = 'queued'")
             queue_ok = True
+            hb = await conn.fetchrow(
+                """
+                select
+                  count(*) filter (
+                    where last_heartbeat_at >= now() - interval '5 minutes'
+                  ) as healthy_count,
+                  count(*) as total_count
+                from public.worker_heartbeats
+                """
+            )
+            if hb is not None and int(hb["total_count"] or 0) > 0:
+                worker_state = "healthy" if int(hb["healthy_count"] or 0) > 0 else "stale"
     except Exception as exc:  # noqa: BLE001 - readiness must degrade, not crash
         # Log the failure class only: no stack, connection string, or row data.
         logger.warning("readiness dependency check failed: %s", type(exc).__name__)
@@ -50,6 +62,7 @@ async def ready(request: Request) -> JSONResponse:
     body = ReadyOut(
         status="ok" if database_ok and queue_ok else "not_ready",
         checks=ReadyChecks(database=database_ok, queue=queue_ok),
+        worker=worker_state,
     )
     return JSONResponse(
         status_code=200 if body.status == "ok" else 503, content=body.model_dump(mode="json")

@@ -14,6 +14,7 @@ from app.main import create_app
 
 UNIT_JWT_SECRET = "unit-test-secret-not-a-real-value-0123456789"
 INTEGRATION_JWT_SECRET = "integration-test-secret-not-a-real-value-0123456789"
+INTEGRATION_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 DB_URL = os.environ.get(
     "SUPABASE_DB_URL", "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 )
@@ -53,6 +54,7 @@ async def integration_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[obje
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("DATABASE_URL", DB_URL)
     monkeypatch.setenv("SUPABASE_JWT_SECRET", INTEGRATION_JWT_SECRET)
+    monkeypatch.setenv("ENCRYPTION_KEY", INTEGRATION_ENCRYPTION_KEY)
     monkeypatch.delenv("SUPABASE_JWKS_URL", raising=False)
     app = create_app()
     async with app.router.lifespan_context(app):

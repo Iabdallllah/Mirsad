@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str | None = None
     supabase_jwks_url: str | None = None
 
+    # Server-only AES-256-GCM key for customer test credentials (plan.md §9.4).
+    encryption_key: str | None = None
+    # Active Rules of Engagement version recorded during domain consent.
+    consent_version: str = "2026-11-v1"
+
     sentry_dsn: str | None = None
 
 
