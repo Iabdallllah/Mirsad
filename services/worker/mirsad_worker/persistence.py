@@ -203,7 +203,7 @@ async def persist_scan_result(
             raise LeaseLostError("Worker lease was lost before persistence.")
 
         for item in prepared_findings:
-            await conn.execute(
+            finding_row = await conn.fetchrow(
                 """
                 insert into public.findings (
                   workspace_id, domain_id, first_seen_scan_id, last_seen_scan_id,
@@ -234,6 +234,7 @@ async def persist_scan_result(
                   owasp_category = excluded.owasp_category,
                   evidence = excluded.evidence,
                   updated_at = now()
+                returning id, status
                 """,
                 workspace_id,
                 domain_id,
@@ -242,6 +243,54 @@ async def persist_scan_result(
                 item.vuln_type,
                 item.severity,
                 item.confidence,
+                item.endpoint_path,
+                item.http_method,
+                item.parameter,
+                item.title,
+                item.description,
+                item.impact,
+                item.owasp_category,
+                item.evidence_json,
+            )
+            assert finding_row is not None
+            await conn.execute(
+                """
+                insert into public.scan_findings (
+                  workspace_id, domain_id, scan_id, finding_id,
+                  fingerprint, vuln_type, severity, confidence, finding_status,
+                  endpoint_path, http_method, parameter, title, description,
+                  impact, owasp_category, evidence
+                )
+                values (
+                  $1::uuid, $2::uuid, $3::uuid, $4::uuid,
+                  $5, $6, $7::public.severity, $8::public.confidence,
+                  $9::public.finding_status,
+                  $10, $11, $12, $13, $14, $15, $16, $17::jsonb
+                )
+                on conflict (scan_id, fingerprint) do update set
+                  finding_id = excluded.finding_id,
+                  vuln_type = excluded.vuln_type,
+                  severity = excluded.severity,
+                  confidence = excluded.confidence,
+                  finding_status = excluded.finding_status,
+                  endpoint_path = excluded.endpoint_path,
+                  http_method = excluded.http_method,
+                  parameter = excluded.parameter,
+                  title = excluded.title,
+                  description = excluded.description,
+                  impact = excluded.impact,
+                  owasp_category = excluded.owasp_category,
+                  evidence = excluded.evidence
+                """,
+                workspace_id,
+                domain_id,
+                scan_id,
+                str(finding_row["id"]),
+                item.fingerprint,
+                item.vuln_type,
+                item.severity,
+                item.confidence,
+                str(finding_row["status"]),
                 item.endpoint_path,
                 item.http_method,
                 item.parameter,

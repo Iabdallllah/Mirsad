@@ -31,6 +31,7 @@ ALL_PUBLIC_TABLES = (
     "scan_jobs",
     "scan_events",
     "findings",
+    "scan_findings",
     "patches",
     "reports",
     "notifications",
@@ -214,5 +215,42 @@ def test_db_rejects_oversized_finding_evidence(
                 a.ids["scan"],
                 f"fp-oversized-{uuid.uuid4().hex[:8]}",
                 oversized,
+            ),
+        )
+
+
+def test_scan_findings_client_write_blocked_and_cross_tenant_isolated(
+    conn: psycopg.Connection, tenants: tuple[Tenant, Tenant]
+) -> None:
+    a, b = tenants
+    as_user(conn, a.user_id)
+
+    own_count = conn.execute(
+        "select count(*) from public.scan_findings where workspace_id = %s",
+        (a.workspace_id,),
+    ).fetchone()
+    assert own_count is not None and own_count[0] == 1
+
+    other_count = conn.execute(
+        "select count(*) from public.scan_findings where workspace_id = %s",
+        (b.workspace_id,),
+    ).fetchone()
+    assert other_count is not None and other_count[0] == 0
+
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        conn.execute(
+            """
+            insert into public.scan_findings (
+              workspace_id, domain_id, scan_id, finding_id, fingerprint,
+              vuln_type, severity, confidence, finding_status, title
+            )
+            values (%s, %s, %s, %s, %s, 'sqli', 'high', 'confirmed', 'open', 'Forged')
+            """,
+            (
+                a.workspace_id,
+                a.ids["domain"],
+                a.ids["scan"],
+                a.ids["finding"],
+                f"forged-{uuid.uuid4().hex[:8]}",
             ),
         )

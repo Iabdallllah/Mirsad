@@ -503,6 +503,31 @@ async def test_worker_end_to_end_execution_persistence_dedup_and_canary_zero_lea
         if len(finding_rows) > 1:
             assert by_id[second_finding_id]["status"] == "false_positive"
 
+        sf_scan1 = await conn.fetch(
+            """
+            select finding_id, finding_status
+            from public.scan_findings
+            where scan_id = $1::uuid and workspace_id = $2::uuid
+            """,
+            ids["scan_id"],
+            ids["workspace_id"],
+        )
+        sf_scan2 = await conn.fetch(
+            """
+            select finding_id, finding_status
+            from public.scan_findings
+            where scan_id = $1::uuid and workspace_id = $2::uuid
+            """,
+            scan2_id,
+            ids["workspace_id"],
+        )
+        assert len(sf_scan1) == len(finding_rows)
+        assert len(sf_scan2) == len(finding_rows)
+        sf1_by_id = {str(r["finding_id"]): str(r["finding_status"]) for r in sf_scan1}
+        sf2_by_id = {str(r["finding_id"]): str(r["finding_status"]) for r in sf_scan2}
+        assert sf1_by_id[first_finding_id] == "open"
+        assert sf2_by_id[first_finding_id] == "regression"
+
 
 async def test_worker_skip_locked_concurrent_claims_and_stale_reclaim(
     db_pool: asyncpg.Pool,

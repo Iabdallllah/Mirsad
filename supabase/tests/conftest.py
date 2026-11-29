@@ -171,6 +171,19 @@ def seed_workspace(conn: psycopg.Connection, tenant: Tenant) -> None:
             f"fp-{suffix}",
         ),
     )
+    tenant.ids["scan_finding"] = ins(
+        """insert into public.scan_findings
+           (workspace_id, domain_id, scan_id, finding_id, fingerprint,
+            vuln_type, severity, confidence, finding_status, title)
+           values (%s, %s, %s, %s, %s, 'sqli', 'high', 'confirmed', 'open', 'Seeded finding')""",
+        (
+            wid,
+            tenant.ids["domain"],
+            tenant.ids["scan"],
+            tenant.ids["finding"],
+            f"fp-{suffix}",
+        ),
+    )
     tenant.ids["patch"] = ins(
         """insert into public.patches
            (workspace_id, finding_id, scan_id, repo_connection_id, branch_name, status)

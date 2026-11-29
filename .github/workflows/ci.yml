@@ -51,6 +51,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run mypy
       - run: uv run pytest -q -m "not integration"
+      - name: Security suite — SARIF & PDF canary leaks
+        run: uv run pytest -q tests/test_report_canary_security.py
 
   worker:
     name: Worker — ruff, mypy, unit, security, golden

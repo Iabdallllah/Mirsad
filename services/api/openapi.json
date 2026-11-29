@@ -669,6 +669,81 @@
         }
       }
     },
+    "/api/v1/scans/{scan_id}/retest": {
+      "post": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "Retest Scan",
+        "operationId": "retest_scan_api_v1_scans__scan_id__retest_post",
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scan Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ScanRetestIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanCreateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scans/{scan_id}": {
       "get": {
         "tags": [
@@ -806,6 +881,156 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ScanEventListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scans/{scan_id}/diff": {
+      "get": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "Get Scan Diff",
+        "operationId": "get_scan_diff_api_v1_scans__scan_id__diff_get",
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scan Id"
+            }
+          },
+          {
+            "name": "base_scan_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Base Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanDiffOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scans/{scan_id}/report/sarif": {
+      "get": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "Export Scan Sarif Report",
+        "operationId": "export_scan_sarif_report_api_v1_scans__scan_id__report_sarif_get",
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sanitized SARIF 2.1.0 security report.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/sarif+json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scans/{scan_id}/report/pdf": {
+      "get": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "Export Scan Pdf Report",
+        "operationId": "export_scan_pdf_report_api_v1_scans__scan_id__report_pdf_get",
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sanitized light-print PDF security report.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -1951,6 +2176,17 @@
             ],
             "title": "Trigger"
           },
+          "parent_scan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Scan Id"
+          },
           "quota": {
             "$ref": "#/components/schemas/ScanQuotaOut"
           }
@@ -1967,6 +2203,385 @@
           "quota"
         ],
         "title": "ScanCreateOut"
+      },
+      "ScanDiffBaselineOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "partial",
+              "blocked",
+              "unreachable",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "push",
+              "deploy",
+              "schedule",
+              "reverify"
+            ],
+            "title": "Trigger"
+          },
+          "policy_mode": {
+            "type": "string",
+            "enum": [
+              "safe",
+              "deep"
+            ],
+            "title": "Policy Mode"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "trigger",
+          "policy_mode",
+          "created_at"
+        ],
+        "title": "ScanDiffBaselineOut"
+      },
+      "ScanDiffItemOut": {
+        "properties": {
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "finding_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Id"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "new",
+              "persistent",
+              "verified_fixed",
+              "regression",
+              "not_observed"
+            ],
+            "title": "Category"
+          },
+          "vuln_type": {
+            "type": "string",
+            "title": "Vuln Type"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Severity"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "suspected"
+            ],
+            "title": "Confidence"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "patch_needs_review",
+              "pr_open",
+              "waiting_deploy",
+              "verifying",
+              "verified_fixed",
+              "still_vulnerable",
+              "false_positive",
+              "wont_fix",
+              "regression"
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "endpoint_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint Path"
+          },
+          "http_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Method"
+          },
+          "parameter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parameter"
+          },
+          "owasp_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owasp Category"
+          },
+          "first_seen_scan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen Scan Id"
+          },
+          "last_seen_scan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen Scan Id"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fingerprint",
+          "category",
+          "vuln_type",
+          "severity",
+          "confidence",
+          "status",
+          "title"
+        ],
+        "title": "ScanDiffItemOut"
+      },
+      "ScanDiffOut": {
+        "properties": {
+          "scan_id": {
+            "type": "string",
+            "title": "Scan Id"
+          },
+          "domain_id": {
+            "type": "string",
+            "title": "Domain Id"
+          },
+          "scan_status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "partial",
+              "blocked",
+              "unreachable",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Scan Status"
+          },
+          "comparison_ready": {
+            "type": "boolean",
+            "title": "Comparison Ready"
+          },
+          "has_baseline": {
+            "type": "boolean",
+            "title": "Has Baseline"
+          },
+          "baseline_scan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanDiffBaselineOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ScanDiffSummaryOut"
+          },
+          "new": {
+            "items": {
+              "$ref": "#/components/schemas/ScanDiffItemOut"
+            },
+            "type": "array",
+            "title": "New"
+          },
+          "persistent": {
+            "items": {
+              "$ref": "#/components/schemas/ScanDiffItemOut"
+            },
+            "type": "array",
+            "title": "Persistent"
+          },
+          "verified_fixed": {
+            "items": {
+              "$ref": "#/components/schemas/ScanDiffItemOut"
+            },
+            "type": "array",
+            "title": "Verified Fixed"
+          },
+          "regression": {
+            "items": {
+              "$ref": "#/components/schemas/ScanDiffItemOut"
+            },
+            "type": "array",
+            "title": "Regression"
+          },
+          "not_observed": {
+            "items": {
+              "$ref": "#/components/schemas/ScanDiffItemOut"
+            },
+            "type": "array",
+            "title": "Not Observed"
+          },
+          "honesty_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Honesty Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scan_id",
+          "domain_id",
+          "scan_status",
+          "comparison_ready",
+          "has_baseline",
+          "summary",
+          "new",
+          "persistent",
+          "verified_fixed",
+          "regression",
+          "not_observed"
+        ],
+        "title": "ScanDiffOut"
+      },
+      "ScanDiffSummaryOut": {
+        "properties": {
+          "new_count": {
+            "type": "integer",
+            "title": "New Count"
+          },
+          "persistent_count": {
+            "type": "integer",
+            "title": "Persistent Count"
+          },
+          "verified_fixed_count": {
+            "type": "integer",
+            "title": "Verified Fixed Count"
+          },
+          "regression_count": {
+            "type": "integer",
+            "title": "Regression Count"
+          },
+          "not_observed_count": {
+            "type": "integer",
+            "title": "Not Observed Count"
+          },
+          "confirmed_new_count": {
+            "type": "integer",
+            "title": "Confirmed New Count"
+          },
+          "suspected_new_count": {
+            "type": "integer",
+            "title": "Suspected New Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new_count",
+          "persistent_count",
+          "verified_fixed_count",
+          "regression_count",
+          "not_observed_count",
+          "confirmed_new_count",
+          "suspected_new_count"
+        ],
+        "title": "ScanDiffSummaryOut"
       },
       "ScanEventListOut": {
         "properties": {
@@ -2314,6 +2929,69 @@
           "period_end"
         ],
         "title": "ScanQuotaOut"
+      },
+      "ScanRetestIn": {
+        "properties": {
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "black_box",
+                  "grey_box"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "policy_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "safe",
+                  "deep"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Mode"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "reverify"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger"
+          },
+          "target_finding_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Finding Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ScanRetestIn"
       },
       "UsageOut": {
         "properties": {

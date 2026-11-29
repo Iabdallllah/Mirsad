@@ -12,15 +12,18 @@ import type {
   FindingListOut,
   FindingOut,
   FindingUpdateIn,
+  GetScanDiffQuery,
   ListDomainScansQuery,
   ListFindingsQuery,
   ListScanEventsQuery,
   MeOut,
   ScanCreateIn,
   ScanCreateOut,
+  ScanDiffOut,
   ScanEventListOut,
   ScanListOut,
   ScanOut,
+  ScanRetestIn,
   VerificationDetailOut,
 } from "./types";
 
@@ -265,6 +268,77 @@ export function createApiClient(options: CreateApiClientOptions = {}) {
 
     cancelScan(scanId: string): Promise<ScanOut> {
       return request<ScanOut>("POST", `/scans/${encodeURIComponent(scanId)}/cancel`);
+    },
+
+    getScanDiff(scanId: string, query?: GetScanDiffQuery): Promise<ScanDiffOut> {
+      return request<ScanDiffOut>("GET", `/scans/${encodeURIComponent(scanId)}/diff`, {
+        query,
+      });
+    },
+
+    retestScan(
+      scanId: string,
+      body?: ScanRetestIn,
+      opts?: { idempotencyKey?: string },
+    ): Promise<ScanCreateOut> {
+      const headers: Record<string, string> = {};
+      if (opts?.idempotencyKey) {
+        headers["Idempotency-Key"] = opts.idempotencyKey;
+      }
+      return request<ScanCreateOut>("POST", `/scans/${encodeURIComponent(scanId)}/retest`, {
+        body: body ?? {},
+        headers,
+      });
+    },
+
+    async downloadScanReport(
+      scanId: string,
+      format: "pdf" | "sarif",
+    ): Promise<{ blob: Blob; filename: string; contentType: string }> {
+      const headers: Record<string, string> = {
+        Accept:
+          format === "pdf"
+            ? "application/pdf, application/json"
+            : "application/sarif+json, application/json",
+      };
+      if (options.getAccessToken) {
+        const token = await options.getAccessToken();
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+      }
+      const url = `${baseUrl}/scans/${encodeURIComponent(scanId)}/report/${format}`;
+      const response = await fetchImpl(url, {
+        method: "GET",
+        headers,
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        throw await parseErrorResponse(response);
+      }
+      const contentType = response.headers.get("content-type")?.trim() ?? "";
+      const expectedPrefix =
+        format === "pdf" ? "application/pdf" : "application/sarif+json";
+      if (!contentType.toLowerCase().startsWith(expectedPrefix)) {
+        throw new ApiClientError({
+          status: 502,
+          code: "BAD_GATEWAY",
+          message: `Unexpected report content type (${contentType || "missing"}).`,
+          requestId: response.headers.get("x-request-id") ?? "unknown",
+        });
+      }
+      const disposition = response.headers.get("content-disposition") ?? "";
+      const filenameMatch = /filename="([a-zA-Z0-9][a-zA-Z0-9._-]{0,95})"/.exec(
+        disposition,
+      );
+      const fallbackFilename = `mirsad-scan-${scanId.slice(0, 8)}.${
+        format === "pdf" ? "pdf" : "sarif.json"
+      }`;
+      return {
+        blob: await response.blob(),
+        filename: filenameMatch?.[1] ?? fallbackFilename,
+        contentType,
+      };
     },
 
     listScanEvents(

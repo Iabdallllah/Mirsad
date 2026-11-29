@@ -4,7 +4,9 @@ import {
   buildForwardHeaders,
   buildResponseHeaders,
   buildSafeProxyPath,
+  getReportDownloadKind,
   isAllowedMethod,
+  isValidDownloadContentType,
   resolveLockedUpstreamUrl,
   sanitizeRequestId,
 } from "@/lib/api/proxy";
@@ -84,10 +86,13 @@ async function handleProxy(
     );
   }
 
+  const downloadKind = getReportDownloadKind(safePath);
+
   const forwardHeaders = buildForwardHeaders({
     accessToken: token,
     requestId,
     incomingHeaders: request.headers,
+    downloadKind,
   });
 
   let body: string | undefined;
@@ -123,13 +128,31 @@ async function handleProxy(
     );
   }
 
-  const responseHeaders = buildResponseHeaders(upstream.headers, requestId);
+  if (upstream.ok && downloadKind && !isValidDownloadContentType(upstream.headers, downloadKind)) {
+    return errorResponse(
+      502,
+      "BAD_GATEWAY",
+      "Unexpected content type from upstream API.",
+      requestId,
+    );
+  }
+
+  const responseHeaders = buildResponseHeaders(upstream.headers, requestId, {
+    downloadKind,
+  });
 
   if (upstream.status === 204) {
     return new Response(null, { status: 204, headers: responseHeaders });
   }
 
-  const payload = await upstream.text();
+  if (upstream.body) {
+    return new Response(upstream.body, {
+      status: upstream.status,
+      headers: responseHeaders,
+    });
+  }
+
+  const payload = await upstream.arrayBuffer();
   return new Response(payload, {
     status: upstream.status,
     headers: responseHeaders,

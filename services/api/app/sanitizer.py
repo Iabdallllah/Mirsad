@@ -76,6 +76,7 @@ _EMAIL_RE = re.compile(
     r"(?![A-Za-z0-9.-])"
 )
 _CARD_RE = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
+_URL_USERINFO_RE = re.compile(r"(?i)\b(https?://)([^\s/@?#]+)@")
 _E164_RE = re.compile(r"(?<![\d+])\+\d{7,15}(?!\d)")
 _PHONE_FORMATTED_RE = re.compile(
     r"(?<!\d)(?:\(\d{3}\)\s?|\d{3}[-. ])\d{3}[-. ]\d{4}(?!\d)"
@@ -95,6 +96,8 @@ _SENSITIVE_KEYS = frozenset(
         "auth_token",
         "authorization",
         "authorization_code",
+        "aws_access_key_id",
+        "aws_secret_access_key",
         "card_number",
         "client_secret",
         "connection_string",
@@ -111,6 +114,7 @@ _SENSITIVE_KEYS = frozenset(
         "jwt",
         "key",
         "oauth_code",
+        "one_time_password",
         "otp",
         "passcode",
         "passwd",
@@ -198,6 +202,26 @@ def _luhn_valid(digits: str) -> bool:
     return total % 10 == 0
 
 
+_PATH_HEX_TOKEN_RE = re.compile(r"(?<=/)([0-9a-fA-F]{32,})(?=[/?#\s\"']|$)")
+_PATH_MIXED_TOKEN_RE = re.compile(r"(?<=/)([A-Za-z0-9_-]{32,})(?=[/?#\s\"']|$)")
+
+
+def _redact_path_tokens_in_text(value: str) -> str:
+    value = _PATH_HEX_TOKEN_RE.sub(REDACTED, value)
+
+    def _replace_mixed(match: re.Match[str]) -> str:
+        seg = match.group(1)
+        if (
+            any(ch.isdigit() for ch in seg)
+            and any(ch.isupper() for ch in seg)
+            and any(ch.islower() for ch in seg)
+        ):
+            return REDACTED
+        return seg
+
+    return _PATH_MIXED_TOKEN_RE.sub(_replace_mixed, value)
+
+
 def sanitize_text(value: str) -> str:
     """Redact credentials and PII embedded in free-form text."""
 
@@ -205,6 +229,8 @@ def sanitize_text(value: str) -> str:
         raise TypeError("sanitize_text expects a string")
 
     result = _PRIVATE_KEY_RE.sub(REDACTED_PRIVATE_KEY, value)
+    result = _URL_USERINFO_RE.sub(rf"\1{REDACTED}@", result)
+    result = _redact_path_tokens_in_text(result)
     result = _ASSIGNMENT_RE.sub(
         lambda m: f"{m.group('key')}{m.group('keyquote')}{m.group('sep')}{REDACTED}",
         result,
@@ -222,8 +248,36 @@ def sanitize_text(value: str) -> str:
     return _PHONE_FORMATTED_RE.sub(REDACTED_PHONE, result)
 
 
+_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+_HEX_TOKEN_RE = re.compile(r"^[0-9a-fA-F]{32,}$")
+_MIXED_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,}$")
+
+
+def _sanitize_path_segment(segment: str) -> str:
+    sanitized = sanitize_text(segment)
+    if _UUID_RE.fullmatch(segment) or _HEX_TOKEN_RE.fullmatch(segment):
+        return REDACTED
+    if (
+        _MIXED_TOKEN_RE.fullmatch(segment)
+        and any(char.isdigit() for char in segment)
+        and any(char.isupper() for char in segment)
+        and any(char.islower() for char in segment)
+    ):
+        return REDACTED
+    return sanitized
+
+
+def _sanitize_path(path: str) -> str:
+    if not path:
+        return path
+    return "/".join(_sanitize_path_segment(segment) for segment in path.split("/"))
+
+
 def sanitize_url(url: str) -> str:
-    """Drop userinfo and redact sensitive query parameters."""
+    """Drop userinfo and redact sensitive query parameters and token-like path segments."""
 
     if not isinstance(url, str) or not url:
         return REDACTED
@@ -250,13 +304,33 @@ def sanitize_url(url: str) -> str:
         quote_via=quote,
         safe="[]",
     )
-    return urlunsplit((parsed.scheme, netloc_host, sanitize_text(parsed.path), sanitized_query, ""))
+    return urlunsplit(
+        (parsed.scheme, netloc_host, _sanitize_path(parsed.path), sanitized_query, "")
+    )
 
 
 def sanitize_data(value: Any) -> Any:
     """Recursively sanitize JSON-like data while preserving structure."""
 
     if isinstance(value, str):
+        if value.startswith(("http://", "https://")) and not any(ch.isspace() for ch in value):
+            return sanitize_url(value)
+        if value.startswith("/") and "?" in value and not any(ch.isspace() for ch in value):
+            path_part, query_part = value.split("?", 1)
+            sanitized_q = urlencode(
+                [
+                    (
+                        sanitize_text(key),
+                        REDACTED if is_sensitive_key(key) else sanitize_text(val),
+                    )
+                    for key, val in parse_qsl(query_part, keep_blank_values=True)
+                ],
+                doseq=True,
+                quote_via=quote,
+                safe="[]",
+            )
+            cleaned_path = _sanitize_path(path_part)
+            return f"{cleaned_path}?{sanitized_q}" if sanitized_q else cleaned_path
         return sanitize_text(value)
     if isinstance(value, bytes):
         return REDACTED_BINARY
