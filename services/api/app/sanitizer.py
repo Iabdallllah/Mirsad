@@ -202,6 +202,26 @@ def _luhn_valid(digits: str) -> bool:
     return total % 10 == 0
 
 
+_PATH_HEX_TOKEN_RE = re.compile(r"(?<=/)([0-9a-fA-F]{32,})(?=[/?#\s\"']|$)")
+_PATH_MIXED_TOKEN_RE = re.compile(r"(?<=/)([A-Za-z0-9_-]{32,})(?=[/?#\s\"']|$)")
+
+
+def _redact_path_tokens_in_text(value: str) -> str:
+    value = _PATH_HEX_TOKEN_RE.sub(REDACTED, value)
+
+    def _replace_mixed(match: re.Match[str]) -> str:
+        seg = match.group(1)
+        if (
+            any(ch.isdigit() for ch in seg)
+            and any(ch.isupper() for ch in seg)
+            and any(ch.islower() for ch in seg)
+        ):
+            return REDACTED
+        return seg
+
+    return _PATH_MIXED_TOKEN_RE.sub(_replace_mixed, value)
+
+
 def sanitize_text(value: str) -> str:
     """Redact credentials and PII embedded in free-form text."""
 
@@ -210,6 +230,7 @@ def sanitize_text(value: str) -> str:
 
     result = _PRIVATE_KEY_RE.sub(REDACTED_PRIVATE_KEY, value)
     result = _URL_USERINFO_RE.sub(rf"\1{REDACTED}@", result)
+    result = _redact_path_tokens_in_text(result)
     result = _ASSIGNMENT_RE.sub(
         lambda m: f"{m.group('key')}{m.group('keyquote')}{m.group('sep')}{REDACTED}",
         result,
@@ -294,6 +315,22 @@ def sanitize_data(value: Any) -> Any:
     if isinstance(value, str):
         if value.startswith(("http://", "https://")) and not any(ch.isspace() for ch in value):
             return sanitize_url(value)
+        if value.startswith("/") and "?" in value and not any(ch.isspace() for ch in value):
+            path_part, query_part = value.split("?", 1)
+            sanitized_q = urlencode(
+                [
+                    (
+                        sanitize_text(key),
+                        REDACTED if is_sensitive_key(key) else sanitize_text(val),
+                    )
+                    for key, val in parse_qsl(query_part, keep_blank_values=True)
+                ],
+                doseq=True,
+                quote_via=quote,
+                safe="[]",
+            )
+            cleaned_path = _sanitize_path(path_part)
+            return f"{cleaned_path}?{sanitized_q}" if sanitized_q else cleaned_path
         return sanitize_text(value)
     if isinstance(value, bytes):
         return REDACTED_BINARY
