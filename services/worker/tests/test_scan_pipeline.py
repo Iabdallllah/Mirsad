@@ -198,6 +198,39 @@ async def test_safe_scan_finds_expected_deterministic_vulnerabilities(
 
 
 @pytest.mark.asyncio
+async def test_site_wide_headers_are_reported_once_per_origin(
+    site: MockSite,
+) -> None:
+    _configure_site(site)
+    result = await _engine(site).run()
+
+    header_findings = [
+        finding
+        for finding in result.findings
+        if finding.vuln_type is VulnType.SECURITY_MISCONFIGURATION
+        and finding.evidence.get("kind") == "security_header"
+    ]
+    site_wide = [
+        finding
+        for finding in header_findings
+        if finding.evidence.get("scope") == "origin"
+    ]
+
+    assert site_wide
+    assert len({finding.parameter for finding in site_wide}) == len(site_wide)
+    assert all(finding.endpoint_path == "/" for finding in site_wide)
+    assert all(
+        finding.evidence["affected_endpoints"] >= 1 for finding in site_wide
+    )
+
+    # Endpoint-scoped observations (cookies, CORS) stay on their endpoint.
+    scoped = [
+        finding for finding in header_findings if finding not in site_wide
+    ]
+    assert all(finding.evidence.get("scope") != "origin" for finding in scoped)
+
+
+@pytest.mark.asyncio
 async def test_fingerprints_and_evidence_are_stable_across_repeated_runs(
     site: MockSite,
 ) -> None:

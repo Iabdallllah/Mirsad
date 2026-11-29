@@ -23,6 +23,7 @@ from .budget import (
     default_endpoint_budget,
     default_recon_reserve,
 )
+from .calibration import calibrate_site_wide_findings
 from .coverage import CoverageOutcome, CoverageReceipt, CoverageTracker, SkipReason
 from .egress import EgressPolicy, GuardedClient
 from .findings import Finding, dedupe_findings
@@ -192,7 +193,14 @@ class DeterministicScanEngine:
         scan_result = ScanResult(
             target=self._policy.target.domain,
             mode=self._policy.mode.value,
-            findings=dedupe_findings(findings),
+            findings=dedupe_findings(
+                list(
+                    calibrate_site_wide_findings(
+                        findings,
+                        domain_id=self._domain_id,
+                    )
+                )
+            ),
             coverage=receipt,
             endpoints=endpoints,
         )
