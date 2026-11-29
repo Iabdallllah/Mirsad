@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import sys
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -151,11 +153,17 @@ class _ExpressProcess:
                 f"Express fixture is not built at {EXPRESS_SERVER_JS}; "
                 "run `npm ci && npm run build` inside fixtures/vulnerable-apps/node-express."
             )
-        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "PORT": "0"}
+        node_bin = shutil.which("node")
+        if node_bin is None:
+            raise RuntimeError("node executable not found on PATH for Express fixture")
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+            "PORT": "0",
+        }
         if hardened:
             env["FIXTURE_HARDENED"] = "1"
         self._proc = subprocess.Popen(
-            ["node", str(EXPRESS_SERVER_JS)],
+            [node_bin, str(EXPRESS_SERVER_JS)],
             cwd=str(EXPRESS_DIR),
             env=env,
             stdout=subprocess.PIPE,
