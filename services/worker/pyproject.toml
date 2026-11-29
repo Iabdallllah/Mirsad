@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "httpcore==1.0.9",
     "httpx==0.28.1",
+    "langgraph==1.2.24",
     "litellm==1.111.1",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.3",
@@ -41,3 +42,8 @@ select = ["E", "F", "I", "UP", "B"]
 python_version = "3.12"
 strict = true
 files = ["mirsad_worker", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["langsmith", "langsmith.*"]
+follow_imports = "skip"
+ignore_missing_imports = true

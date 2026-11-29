@@ -25,6 +25,7 @@ from ..egress import (
     ScanMode,
 )
 from ..fingerprint import normalize_endpoint_path
+from ..observations import ObservationCollector
 from .extract import (
     classify_destructive_path,
     extract_links_from_html,
@@ -87,6 +88,7 @@ class ReconCrawler:
         max_sitemaps: int = 3,
         max_depth: int = 2,
         auth_headers: Mapping[str, str] | None = None,
+        observations: ObservationCollector | None = None,
     ) -> None:
         self._client = client
         self._coverage = coverage
@@ -98,6 +100,7 @@ class ReconCrawler:
         self._max_sitemaps = max(0, max_sitemaps)
         self._max_depth = max(0, max_depth)
         self._auth_headers = dict(auth_headers or {})
+        self._observations = observations
 
         domain = client.guard.policy.target.domain
         resolved_seed = seed_url or f"https://{domain}/"
@@ -580,6 +583,8 @@ class ReconCrawler:
 
         self._coverage.record_recon_request()
         self._received_response = True
+        if self._observations is not None:
+            self._observations.record("GET", response)
         return _FetchResult(response=response)
 
     def _record_fetch(
