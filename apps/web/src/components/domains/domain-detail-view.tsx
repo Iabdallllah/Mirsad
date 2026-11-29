@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Clock, Radar, ShieldAlert } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock, ShieldAlert } from "lucide-react";
 import { browserApiClient, isApiClientError } from "@/lib/api/client";
 import type {
   DomainOut,
@@ -14,7 +14,6 @@ import type {
 } from "@/lib/api/types";
 import { checkScanPreconditions, formatLocalTimestamp } from "@/lib/domains";
 import { Alert } from "@/components/ui/alert";
-import { ButtonLink } from "@/components/ui/button";
 import { ConfirmByTyping } from "@/components/ui/confirm-by-typing";
 import {
   ConsentBadge,
@@ -31,6 +30,7 @@ import {
   DomainConsentModal,
 } from "@/components/domains/domain-consent-panel";
 import { DomainVerificationPanel } from "@/components/domains/domain-verification-panel";
+import { ScanLaunchPanel } from "@/components/scans/scan-launch-panel";
 
 type TabId = "overview" | "verification" | "scans" | "issues" | "auth-config" | "danger";
 
@@ -200,29 +200,7 @@ export function DomainDetailView({
             </Alert>
           ) : null}
 
-          {scanSection ?? (
-            <section className="rounded-lg border border-border bg-surface-1 p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-semibold text-text">Scan readiness</h2>
-                  <p className="mt-1 text-sm text-text-muted">
-                    {gate.allowed
-                      ? "Domain verified and consent recorded."
-                      : gate.reason}
-                  </p>
-                </div>
-                <ButtonLink
-                  href={`/pentests?domain=${encodeURIComponent(domain.id)}`}
-                  data-testid="run-scan"
-                  aria-disabled={!gate.allowed}
-                  className={!gate.allowed ? "pointer-events-none opacity-50" : undefined}
-                >
-                  <Radar aria-hidden="true" className="size-4" />
-                  Run scan
-                </ButtonLink>
-              </div>
-            </section>
-          )}
+          {scanSection ?? <ScanLaunchPanel domain={domain} usage={usage} />}
 
           <div className="grid gap-4 md:grid-cols-2">
             <section className="rounded-lg border border-border bg-surface-1 p-5">

@@ -26,6 +26,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { EnvironmentBadge } from "@/components/ui/badges";
 import { DomainConsentCard } from "@/components/domains/domain-consent-panel";
 import { DomainVerificationPanel } from "@/components/domains/domain-verification-panel";
+import { ScanLaunchPanel } from "@/components/scans/scan-launch-panel";
 
 type DomainOnboardingFlowProps = {
   initialDomain?: DomainOut | null;
@@ -378,41 +379,20 @@ export function DomainOnboardingFlow({
           />
 
           {activeStep === 3 ? (
-            <section
-              aria-labelledby="onboarding-ready-heading"
-              className="flex flex-col gap-4 rounded-lg border border-success/45 bg-surface-1 p-6"
-              data-testid="onboarding-ready"
-            >
-              <div className="flex items-start gap-3">
-                <CheckCircle2 aria-hidden="true" className="mt-0.5 size-5 text-success" />
+            <div className="flex flex-col gap-4" data-testid="onboarding-ready">
+              <ScanLaunchPanel
+                domain={domain}
+                usage={usage}
+                title="3. Launch your first scan"
+              />
+              {mode === "onboarding" ? (
                 <div>
-                  <h2 id="onboarding-ready-heading" className="text-lg font-semibold text-text">
-                    Domain verified and authorized
-                  </h2>
-                  <p className="mt-1 text-sm text-text-muted">
-                    {domain.name} is ready for{" "}
-                    {domain.environment === "production"
-                      ? "Safe Mode scanning"
-                      : "Safe or Deep Mode scanning"}
-                    .
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-3">
-                <ButtonLink
-                  href={`/domains/${domain.id}?action=scan`}
-                  data-testid="go-launch-scan"
-                >
-                  Continue to scan launch
-                  <ArrowRight aria-hidden="true" className="size-4" />
-                </ButtonLink>
-                {mode === "onboarding" ? (
                   <ButtonLink href="/dashboard" variant="secondary">
                     Go to dashboard
                   </ButtonLink>
-                ) : null}
-              </div>
-            </section>
+                </div>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}
