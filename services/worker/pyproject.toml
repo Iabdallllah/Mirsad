@@ -1,9 +1,11 @@
 [project]
 name = "mirsad-worker"
 version = "0.0.0"
-description = "Mirsad Python worker — Phase 1 egress/SSRF guard and PII sanitizer; crawler and agents in progress (plan.md §3.2)."
+description = "Mirsad Python worker — Postgres SKIP LOCKED queue consumer, LangGraph Red agent, egress/SSRF guard, and PII sanitizer (plan.md §3.2, §11.2)."
 requires-python = ">=3.12"
 dependencies = [
+    "asyncpg==0.30.0",
+    "cryptography==50.0.2",
     "httpcore==1.0.9",
     "httpx==0.28.1",
     "langgraph==1.2.24",
@@ -30,7 +32,11 @@ packages = ["mirsad_worker"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto"
 addopts = "-ra --strict-markers"
+markers = [
+    "integration: requires a reachable Postgres/Supabase local database",
+]
 
 [tool.ruff]
 line-length = 100
@@ -43,6 +49,10 @@ select = ["E", "F", "I", "UP", "B"]
 python_version = "3.12"
 strict = true
 files = ["mirsad_worker", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["asyncpg"]
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["langsmith", "langsmith.*"]

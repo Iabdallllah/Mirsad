@@ -1,43 +1,53 @@
-"""Phase 0 worker entrypoint: idle stub.
-
-Keeps the service container alive without consuming the queue or making any
-outbound request. Phase 1 replaces this with the SKIP LOCKED queue consumer
-and LangGraph orchestrator (plan.md §3.2, §11.2).
-"""
+"""Worker entrypoint: Postgres SKIP LOCKED queue consumer (plan.md §4.3, §11.2)."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import signal
+import sys
+
+import asyncpg
 
 from mirsad_worker.config import WorkerSettings
+from mirsad_worker.consumer import WorkerConsumer
+from mirsad_worker.logging import configure_worker_logging
+from mirsad_worker.queue import ScanQueueStore
 
 logger = logging.getLogger("mirsad.worker")
 
 
-async def run() -> None:
-    settings = WorkerSettings()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    logger.info(
-        "worker stub starting (app_env=%s, caps: %s min / %s tokens / %s llm calls)",
-        settings.app_env,
-        settings.scan_max_duration_min,
-        settings.scan_max_tokens,
-        settings.scan_max_llm_calls,
-    )
-    logger.info("Phase 0 stub: scan engine arrives in Phase 1; no queue consumption yet")
+async def run(settings: WorkerSettings | None = None) -> int:
+    resolved_settings = settings or WorkerSettings()
+    configure_worker_logging()
 
-    stop = asyncio.Event()
+    if not resolved_settings.database_url:
+        logger.error("DATABASE_URL is required for worker queue consumption.")
+        return 1
+
+    pool = await asyncpg.create_pool(
+        resolved_settings.database_url,
+        min_size=1,
+        max_size=max(2, resolved_settings.effective_concurrency + 2),
+        timeout=5.0,
+    )
+    consumer = WorkerConsumer(ScanQueueStore(pool), resolved_settings)
+
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, stop.set)
-    await stop.wait()
-    logger.info("worker stub shutting down")
+        loop.add_signal_handler(sig, consumer.request_shutdown)
+
+    try:
+        await consumer.run_forever()
+    finally:
+        await pool.close()
+    return 0
 
 
 def main() -> None:
-    asyncio.run(run())
+    exit_code = asyncio.run(run())
+    if exit_code != 0:
+        sys.exit(exit_code)
 
 
 if __name__ == "__main__":
