@@ -6,12 +6,17 @@ traces. Codes are stable strings consumed by web/mobile clients.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.sanitizer import sanitize_data, sanitize_text
+
+logger = logging.getLogger("mirsad.api")
 
 
 class ApiError(Exception):
@@ -47,11 +52,12 @@ _STATUS_CODES: dict[int, str] = {
 def _envelope(
     request: Request, code: str, message: str, details: dict[str, Any] | None = None
 ) -> dict[str, Any]:
+    safe_details = sanitize_data(details or {})
     return {
         "error": {
             "code": code,
-            "message": message,
-            "details": details or {},
+            "message": sanitize_text(message),
+            "details": safe_details if isinstance(safe_details, dict) else {},
             "request_id": getattr(request.state, "request_id", "unknown"),
         }
     }
@@ -94,9 +100,12 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
-        # Log server-side with the request id; respond without internals.
+        # Log only the error class and request_id: no stack, query, or secrets.
         request_id = getattr(request.state, "request_id", "unknown")
-        print(f"[{request_id}] unhandled error: {type(exc).__name__}")  # noqa: T201
+        logger.error(
+            "unhandled API exception",
+            extra={"request_id": request_id, "error_type": type(exc).__name__},
+        )
         return JSONResponse(
             status_code=500,
             content=_envelope(request, "INTERNAL", "An internal error occurred."),

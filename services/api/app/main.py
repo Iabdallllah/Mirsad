@@ -1,9 +1,8 @@
-"""Mirsad FastAPI application (Phase 0 — Foundation).
+"""Mirsad FastAPI application (Phase 0–2).
 
-Scope for this milestone: health/readiness, Supabase JWT validation, GET /me,
-request-ID error envelope. Domain/scan/finding/webhook endpoints land in
-later phases (plan.md §3.2) — nothing here bypasses future egress/sanitizer
-controls because no outbound scanning exists yet.
+Scope: health/readiness, Supabase JWT validation, GET /me, domain onboarding,
+ownership verification, consent recording, test credential encryption, scan
+dispatch/cancellation/events, and sanitized findings APIs.
 """
 
 from __future__ import annotations
@@ -18,10 +17,12 @@ from app.auth import JwtValidator
 from app.config import get_settings
 from app.db import lifespan_pool
 from app.errors import register_error_handlers
-from app.routers import health, me
+from app.logging import configure_api_logging
+from app.routers import domains, findings, health, me, scans
 
 
 def create_app() -> FastAPI:
+    configure_api_logging()
     settings = get_settings()
 
     @asynccontextmanager
@@ -54,6 +55,9 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(me.router)
+    app.include_router(domains.router)
+    app.include_router(scans.router)
+    app.include_router(findings.router)
     return app
 
 

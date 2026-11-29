@@ -55,10 +55,440 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Domains */
+        get: operations["list_domains_api_v1_domains_get"];
+        put?: never;
+        /** Create Domain */
+        post: operations["create_domain_api_v1_domains_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/domains/{domain_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Domain */
+        get: operations["get_domain_api_v1_domains__domain_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Domain */
+        delete: operations["delete_domain_api_v1_domains__domain_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Domain */
+        patch: operations["update_domain_api_v1_domains__domain_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/domains/{domain_id}/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Domain Verification */
+        get: operations["get_domain_verification_api_v1_domains__domain_id__verification_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/domains/{domain_id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Domain */
+        post: operations["verify_domain_api_v1_domains__domain_id__verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/domains/{domain_id}/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Domain Consent */
+        post: operations["record_domain_consent_api_v1_domains__domain_id__consent_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/domains/{domain_id}/auth-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Domain Auth Config */
+        put: operations["set_domain_auth_config_api_v1_domains__domain_id__auth_config_put"];
+        post?: never;
+        /** Delete Domain Auth Config */
+        delete: operations["delete_domain_auth_config_api_v1_domains__domain_id__auth_config_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/domains/{domain_id}/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Domain Scans */
+        get: operations["list_domain_scans_api_v1_domains__domain_id__scans_get"];
+        put?: never;
+        /** Create Scan */
+        post: operations["create_scan_api_v1_domains__domain_id__scans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scans/{scan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Scan */
+        get: operations["get_scan_api_v1_scans__scan_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scans/{scan_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Scan */
+        post: operations["cancel_scan_api_v1_scans__scan_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scans/{scan_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Scan Events */
+        get: operations["list_scan_events_api_v1_scans__scan_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Findings */
+        get: operations["list_findings_api_v1_findings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings/{finding_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Finding */
+        get: operations["get_finding_api_v1_findings__finding_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Finding Status */
+        patch: operations["update_finding_status_api_v1_findings__finding_id__patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** DomainAuthConfigIn */
+        DomainAuthConfigIn: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "cookie" | "bearer";
+            /** Value */
+            value: string;
+        };
+        /** DomainAuthConfigSummaryOut */
+        DomainAuthConfigSummaryOut: {
+            /** Configured */
+            configured: boolean;
+            /** Type */
+            type?: ("cookie" | "bearer") | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** DomainConsentIn */
+        DomainConsentIn: {
+            /** Accepted */
+            accepted: boolean;
+            /** Consent Version */
+            consent_version: string;
+        };
+        /** DomainConsentOut */
+        DomainConsentOut: {
+            /** Domain Id */
+            domain_id: string;
+            /** Consent Recorded */
+            consent_recorded: boolean;
+            /** Consent Version */
+            consent_version: string;
+            /**
+             * Consent At
+             * Format: date-time
+             */
+            consent_at: string;
+        };
+        /** DomainCreateIn */
+        DomainCreateIn: {
+            /** Name */
+            name: string;
+            /**
+             * Environment
+             * @enum {string}
+             */
+            environment: "staging" | "production";
+        };
+        /** DomainListOut */
+        DomainListOut: {
+            /** Items */
+            items: components["schemas"]["DomainOut"][];
+        };
+        /** DomainOut */
+        DomainOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Environment
+             * @enum {string}
+             */
+            environment: "staging" | "production";
+            /**
+             * Verification Status
+             * @enum {string}
+             */
+            verification_status: "pending" | "verified" | "failed";
+            /** Verified At */
+            verified_at?: string | null;
+            /** Verification Method */
+            verification_method?: ("dns_txt" | "well_known_file") | null;
+            verification?: components["schemas"]["VerificationChallengeOut"] | null;
+            /** Consent Required */
+            consent_required: boolean;
+            /** Consent Recorded */
+            consent_recorded: boolean;
+            /** Consent Version */
+            consent_version?: string | null;
+            /** Consent At */
+            consent_at?: string | null;
+            /** Next Scan At */
+            next_scan_at?: string | null;
+            auth_config?: components["schemas"]["DomainAuthConfigSummaryOut"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** DomainUpdateIn */
+        DomainUpdateIn: {
+            /** Environment */
+            environment?: ("staging" | "production") | null;
+            /** Next Scan At */
+            next_scan_at?: string | null;
+        };
+        /** DomainVerifyIn */
+        DomainVerifyIn: {
+            /**
+             * Method
+             * @default dns_txt
+             * @enum {string}
+             */
+            method: "dns_txt" | "well_known_file";
+        };
+        /** DomainVerifyOut */
+        DomainVerifyOut: {
+            /** Domain Id */
+            domain_id: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "dns_txt" | "well_known_file";
+            /**
+             * Verification Status
+             * @enum {string}
+             */
+            verification_status: "pending" | "verified" | "failed";
+            /** Verified */
+            verified: boolean;
+            /** Verified At */
+            verified_at?: string | null;
+            /** Failure Reason */
+            failure_reason?: string | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+        };
+        /** FindingListOut */
+        FindingListOut: {
+            /** Items */
+            items: components["schemas"]["FindingOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /** FindingOut */
+        FindingOut: {
+            /** Id */
+            id: string;
+            /** Domain Id */
+            domain_id: string;
+            /** First Seen Scan Id */
+            first_seen_scan_id?: string | null;
+            /** Last Seen Scan Id */
+            last_seen_scan_id?: string | null;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Vuln Type */
+            vuln_type: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "critical" | "high" | "medium" | "low";
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "confirmed" | "suspected";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "patch_needs_review" | "pr_open" | "waiting_deploy" | "verifying" | "verified_fixed" | "still_vulnerable" | "false_positive" | "wont_fix" | "regression";
+            /** Endpoint Path */
+            endpoint_path?: string | null;
+            /** Http Method */
+            http_method?: string | null;
+            /** Parameter */
+            parameter?: string | null;
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            /** Impact */
+            impact?: string | null;
+            /** Owasp Category */
+            owasp_category?: string | null;
+            /** Evidence */
+            evidence?: {
+                [key: string]: unknown;
+            } | null;
+            /** Verified At */
+            verified_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** FindingUpdateIn */
+        FindingUpdateIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "false_positive" | "wont_fix";
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
         /** HealthOut */
         HealthOut: {
             /**
@@ -93,6 +523,176 @@ export interface components {
              */
             worker: string;
         };
+        /** ScanCreateIn */
+        ScanCreateIn: {
+            /**
+             * Trigger
+             * @default manual
+             * @enum {string}
+             */
+            trigger: "manual" | "reverify";
+            /**
+             * Mode
+             * @default black_box
+             * @enum {string}
+             */
+            mode: "black_box" | "grey_box";
+            /** Policy Mode */
+            policy_mode?: ("safe" | "deep") | null;
+            /** Target Finding Id */
+            target_finding_id?: string | null;
+        };
+        /** ScanCreateOut */
+        ScanCreateOut: {
+            /** Scan Id */
+            scan_id: string;
+            /** Domain Id */
+            domain_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "partial" | "blocked" | "unreachable" | "failed" | "cancelled";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "black_box" | "grey_box";
+            /**
+             * Policy Mode
+             * @enum {string}
+             */
+            policy_mode: "safe" | "deep";
+            /**
+             * Environment
+             * @enum {string}
+             */
+            environment: "staging" | "production";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "manual" | "push" | "deploy" | "schedule" | "reverify";
+            quota: components["schemas"]["ScanQuotaOut"];
+        };
+        /** ScanEventListOut */
+        ScanEventListOut: {
+            /** Items */
+            items: components["schemas"]["ScanEventOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /** ScanEventOut */
+        ScanEventOut: {
+            /** Id */
+            id: string;
+            /** Scan Id */
+            scan_id: string;
+            /** Phase */
+            phase?: string | null;
+            /** Level */
+            level: string;
+            /** Message */
+            message: string;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** ScanListOut */
+        ScanListOut: {
+            /** Items */
+            items: components["schemas"]["ScanOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /** ScanOut */
+        ScanOut: {
+            /** Id */
+            id: string;
+            /** Domain Id */
+            domain_id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "black_box" | "grey_box";
+            /**
+             * Policy Mode
+             * @enum {string}
+             */
+            policy_mode: "safe" | "deep";
+            /**
+             * Environment
+             * @enum {string}
+             */
+            environment: "staging" | "production";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "manual" | "push" | "deploy" | "schedule" | "reverify";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "partial" | "blocked" | "unreachable" | "failed" | "cancelled";
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Coverage */
+            coverage?: {
+                [key: string]: unknown;
+            } | null;
+            /** Score Before */
+            score_before?: number | null;
+            /** Score After */
+            score_after?: number | null;
+            /** Llm Tokens */
+            llm_tokens: number;
+            /** Llm Calls */
+            llm_calls: number;
+            /** Cost Estimate Usd */
+            cost_estimate_usd: number;
+            /** Deterministic Ratio */
+            deterministic_ratio?: number | null;
+            /** Parent Scan Id */
+            parent_scan_id?: string | null;
+            /** Target Finding Id */
+            target_finding_id?: string | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ScanQuotaOut */
+        ScanQuotaOut: {
+            /** Used */
+            used: number;
+            /** Limit */
+            limit: number;
+            /**
+             * Period End
+             * Format: date-time
+             */
+            period_end: string;
+        };
         /** UsageOut */
         UsageOut: {
             /** Domains Used */
@@ -124,6 +724,75 @@ export interface components {
             github_username?: string | null;
             /** Avatar Url */
             avatar_url?: string | null;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+        };
+        /** VerificationAttemptOut */
+        VerificationAttemptOut: {
+            /** Id */
+            id: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "dns_txt" | "well_known_file";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "verified" | "failed";
+            /** Checked At */
+            checked_at?: string | null;
+            /** Failure Reason */
+            failure_reason?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** VerificationChallengeOut */
+        VerificationChallengeOut: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "dns_txt" | "well_known_file";
+            /** Record Name */
+            record_name: string;
+            /** Record Value */
+            record_value: string;
+            /** File Url */
+            file_url: string;
+            /** File Content */
+            file_content: string;
+        };
+        /** VerificationDetailOut */
+        VerificationDetailOut: {
+            /** Domain Id */
+            domain_id: string;
+            /** Domain Name */
+            domain_name: string;
+            /**
+             * Verification Status
+             * @enum {string}
+             */
+            verification_status: "pending" | "verified" | "failed";
+            /** Verified At */
+            verified_at?: string | null;
+            /** Verification Method */
+            verification_method?: ("dns_txt" | "well_known_file") | null;
+            dns_txt: components["schemas"]["VerificationChallengeOut"];
+            well_known_file: components["schemas"]["VerificationChallengeOut"];
+            /** Attempts */
+            attempts: components["schemas"]["VerificationAttemptOut"][];
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -203,6 +872,592 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeOut"];
+                };
+            };
+        };
+    };
+    list_domains_api_v1_domains_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainListOut"];
+                };
+            };
+        };
+    };
+    create_domain_api_v1_domains_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DomainCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_domain_api_v1_domains__domain_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_domain_api_v1_domains__domain_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_domain_api_v1_domains__domain_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DomainUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_domain_verification_api_v1_domains__domain_id__verification_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerificationDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_domain_api_v1_domains__domain_id__verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DomainVerifyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainVerifyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_domain_consent_api_v1_domains__domain_id__consent_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DomainConsentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainConsentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_domain_auth_config_api_v1_domains__domain_id__auth_config_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DomainAuthConfigIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainAuthConfigSummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_domain_auth_config_api_v1_domains__domain_id__auth_config_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_domain_scans_api_v1_domains__domain_id__scans_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+                status?: ("queued" | "running" | "completed" | "partial" | "blocked" | "unreachable" | "failed" | "cancelled") | null;
+                trigger?: ("manual" | "push" | "deploy" | "schedule" | "reverify") | null;
+            };
+            header?: never;
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_scan_api_v1_domains__domain_id__scans_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScanCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanCreateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_scan_api_v1_scans__scan_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_scan_api_v1_scans__scan_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_scan_events_api_v1_scans__scan_id__events_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                scan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanEventListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_findings_api_v1_findings_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+                domain_id?: string | null;
+                severity?: ("critical" | "high" | "medium" | "low") | null;
+                status?: ("open" | "patch_needs_review" | "pr_open" | "waiting_deploy" | "verifying" | "verified_fixed" | "still_vulnerable" | "false_positive" | "wont_fix" | "regression") | null;
+                confidence?: ("confirmed" | "suspected") | null;
+                vuln_type?: string | null;
+                endpoint?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_finding_api_v1_findings__finding_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_finding_status_api_v1_findings__finding_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
