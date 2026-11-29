@@ -53,7 +53,7 @@ jobs:
       - run: uv run pytest -q -m "not integration"
 
   worker:
-    name: Worker — ruff, mypy, unit, security
+    name: Worker — ruff, mypy, unit, security, golden
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -64,16 +64,32 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: fixtures/vulnerable-apps/node-express/package-lock.json
       - run: python -m pip install uv==0.11.29
       - run: uv sync --frozen
+      - name: Build Golden Express fixture
+        working-directory: fixtures/vulnerable-apps/node-express
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
       - run: uv run ruff check .
       - run: uv run mypy
       - run: uv run pytest -q
-      - name: Security suite — SSRF/egress + canary sanitizer
+      - name: Security suite — SSRF/egress, canary sanitizer, prompt injection
         run: |
           uv run ruff check ../../tests/security
           uv run mypy ../../tests/security
           uv run pytest -q ../../tests/security
+      - name: Golden suite — Phase 1 benchmark (offline Mock LLM)
+        run: |
+          uv run ruff check ../../tests/golden ../../fixtures/vulnerable-apps/python-fastapi
+          uv run mypy ../../tests/golden ../../fixtures/vulnerable-apps/python-fastapi
+          uv run pytest -v -s ../../tests/golden
 
   containers:
     name: Containers — build API/worker images
