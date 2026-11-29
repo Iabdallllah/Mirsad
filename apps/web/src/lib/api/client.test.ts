@@ -130,4 +130,96 @@ describe("createApiClient", () => {
       }
     }
   });
+
+  it("calls scan diff, retest with Idempotency-Key, and downloads PDF/SARIF reports", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            scan_id: "scan-2",
+            domain_id: "dom-1",
+            scan_status: "completed",
+            comparison_ready: true,
+            has_baseline: true,
+            baseline_scan: null,
+            summary: {
+              new_count: 1,
+              persistent_count: 0,
+              verified_fixed_count: 0,
+              regression_count: 0,
+              not_observed_count: 0,
+              confirmed_new_count: 1,
+              suspected_new_count: 0,
+            },
+            new: [],
+            persistent: [],
+            verified_fixed: [],
+            regression: [],
+            not_observed: [],
+            honesty_note: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            scan_id: "scan-3",
+            domain_id: "dom-1",
+            status: "queued",
+            mode: "black_box",
+            policy_mode: "safe",
+            environment: "production",
+            trigger: "manual",
+            parent_scan_id: "scan-2",
+            quota: { used: 2, limit: 5, period_end: "2026-12-01T00:00:00Z" },
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response("%PDF-1.4 mock", {
+          status: 200,
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": 'attachment; filename="mirsad-scan-2.pdf"',
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response('{"version":"2.1.0","runs":[]}', {
+          status: 200,
+          headers: {
+            "Content-Type": "application/sarif+json",
+            "Content-Disposition": 'attachment; filename="mirsad-scan-2.sarif.json"',
+          },
+        }),
+      );
+
+    const api = createApiClient({ fetchFn: fetchMock });
+
+    const diff = await api.getScanDiff("scan-2", { base_scan_id: "scan-1" });
+    expect(diff.summary.new_count).toBe(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      "/api/v1/scans/scan-2/diff?base_scan_id=scan-1",
+    );
+
+    const retest = await api.retestScan("scan-2", undefined, {
+      idempotencyKey: "retest-key-1",
+    });
+    expect(retest.parent_scan_id).toBe("scan-2");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/scans/scan-2/retest");
+    expect(fetchMock.mock.calls[1][1]?.headers).toMatchObject({
+      "Idempotency-Key": "retest-key-1",
+    });
+
+    const pdf = await api.downloadScanReport("scan-2", "pdf");
+    expect(pdf.filename).toBe("mirsad-scan-2.pdf");
+    expect(pdf.contentType).toBe("application/pdf");
+
+    const sarif = await api.downloadScanReport("scan-2", "sarif");
+    expect(sarif.filename).toBe("mirsad-scan-2.sarif.json");
+    expect(sarif.contentType).toBe("application/sarif+json");
+  });
 });

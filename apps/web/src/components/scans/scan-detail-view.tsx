@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -9,8 +9,11 @@ import {
   Ban,
   CheckCircle2,
   Clock,
+  Download,
+  FileCode2,
   Loader2,
   RefreshCw,
+  RotateCw,
   Terminal,
   XCircle,
 } from "lucide-react";
@@ -18,8 +21,10 @@ import { browserApiClient, isApiClientError } from "@/lib/api/client";
 import type {
   DomainOut,
   FindingOut,
+  ScanDiffOut,
   ScanEventOut,
   ScanOut,
+  UsageOut,
 } from "@/lib/api/types";
 import {
   buildPhaseTimeline,
@@ -28,7 +33,11 @@ import {
   parseCoverageReceipt,
   type PhaseStepState,
 } from "@/lib/coverage";
-import { formatLocalTimestamp, formatUtcTimestamp } from "@/lib/domains";
+import {
+  checkScanPreconditions,
+  formatLocalTimestamp,
+  formatUtcTimestamp,
+} from "@/lib/domains";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,12 +49,15 @@ import {
   SeverityBadge,
 } from "@/components/ui/badges";
 import { CoverageReceiptPanel } from "@/components/scans/coverage-receipt-panel";
+import { ScanDiffPanel } from "@/components/scans/scan-diff-panel";
 
 type ScanDetailViewProps = {
   initialScan: ScanOut;
   initialEvents: ScanEventOut[];
   domain: DomainOut | null;
   findings: FindingOut[];
+  initialDiff?: ScanDiffOut | null;
+  usage?: UsageOut | null;
 };
 
 const POLL_INTERVAL_MS = 2500;
@@ -73,17 +85,23 @@ export function ScanDetailView({
   initialEvents,
   domain,
   findings,
+  initialDiff = null,
+  usage = null,
 }: ScanDetailViewProps) {
   const router = useRouter();
   const [scan, setScan] = useState<ScanOut>(initialScan);
   const [events, setEvents] = useState<ScanEventOut[]>(initialEvents);
+  const [diff, setDiff] = useState<ScanDiffOut | null>(initialDiff);
   const [cancelling, setCancelling] = useState(false);
+  const [retesting, setRetesting] = useState(false);
+  const [downloadingFormat, setDownloadingFormat] = useState<"pdf" | "sarif" | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [showRawLogs, setShowRawLogs] = useState(false);
   const [actionError, setActionError] = useState<{
     message: string;
     requestId?: string;
   } | null>(null);
+  const retestIdempotencyRef = useRef<string | null>(null);
 
   const isLive = !isTerminalScanStatus(scan.status);
 
@@ -96,6 +114,14 @@ export function ScanDetailView({
       ]);
       setScan(latestScan);
       setEvents(latestEvents.items);
+      if (isTerminalScanStatus(latestScan.status)) {
+        try {
+          const latestDiff = await browserApiClient.getScanDiff(scan.id);
+          setDiff(latestDiff);
+        } catch {
+          // Leave existing diff intact if diff reload fails transiently
+        }
+      }
       setActionError(null);
     } catch (err) {
       if (isApiClientError(err)) {
@@ -135,11 +161,74 @@ export function ScanDetailView({
     }
   }
 
+  const retestGate = domain ? checkScanPreconditions(domain, usage) : { allowed: true, code: null, reason: null };
+
+  async function handleRetest() {
+    if (retesting || isLive || !retestGate.allowed) return;
+    setRetesting(true);
+    setActionError(null);
+    const key = retestIdempotencyRef.current ?? crypto.randomUUID();
+    retestIdempotencyRef.current = key;
+    try {
+      const created = await browserApiClient.retestScan(scan.id, undefined, {
+        idempotencyKey: key,
+      });
+      retestIdempotencyRef.current = null;
+      router.push(`/pentests/${created.scan_id}`);
+      router.refresh();
+    } catch (err) {
+      if (isApiClientError(err)) {
+        setActionError({ message: err.message, requestId: err.requestId });
+      } else {
+        setActionError({ message: "Could not queue retest scan. Please retry." });
+      }
+    } finally {
+      setRetesting(false);
+    }
+  }
+
+  async function handleDownload(format: "pdf" | "sarif") {
+    if (downloadingFormat !== null || isLive) return;
+    setDownloadingFormat(format);
+    setActionError(null);
+    try {
+      const { blob, filename } = await browserApiClient.downloadScanReport(scan.id, format);
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      if (isApiClientError(err)) {
+        setActionError({ message: err.message, requestId: err.requestId });
+      } else {
+        setActionError({
+          message: `Could not download ${format.toUpperCase()} report. Please retry.`,
+        });
+      }
+    } finally {
+      setDownloadingFormat(null);
+    }
+  }
+
   const parsedCoverage = parseCoverageReceipt(scan.coverage);
   const phases = buildPhaseTimeline(scan, events);
   const activePhase = phases.find((p) => p.state === "running") ?? phases[phases.length - 1];
+  const diffFindingIds = new Set(
+    diff
+      ? [...diff.new, ...diff.persistent, ...diff.regression]
+          .map((item) => item.finding_id)
+          .filter((id): id is string => Boolean(id))
+      : [],
+  );
   const scanFindings = findings.filter(
-    (f) => f.first_seen_scan_id === scan.id || f.last_seen_scan_id === scan.id,
+    (f) =>
+      f.first_seen_scan_id === scan.id ||
+      f.last_seen_scan_id === scan.id ||
+      diffFindingIds.has(f.id),
   );
 
   return (
@@ -207,7 +296,61 @@ export function ScanDetailView({
                 "Cancel scan"
               )}
             </Button>
-          ) : null}
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void handleDownload("sarif")}
+                disabled={downloadingFormat !== null}
+                aria-busy={downloadingFormat === "sarif"}
+                data-testid="report-download-sarif"
+              >
+                {downloadingFormat === "sarif" ? (
+                  <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                ) : (
+                  <FileCode2 aria-hidden="true" className="size-4" />
+                )}
+                Download SARIF
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void handleDownload("pdf")}
+                disabled={downloadingFormat !== null}
+                aria-busy={downloadingFormat === "pdf"}
+                data-testid="report-download"
+              >
+                {downloadingFormat === "pdf" ? (
+                  <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                ) : (
+                  <Download aria-hidden="true" className="size-4" />
+                )}
+                Download PDF
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => void handleRetest()}
+                disabled={retesting || !retestGate.allowed}
+                aria-busy={retesting}
+                title={retestGate.reason ?? "Run a retest scan and compare results"}
+                data-testid="retest-scan"
+              >
+                {retesting ? (
+                  <>
+                    <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                    Queuing retest…
+                  </>
+                ) : (
+                  <>
+                    <RotateCw aria-hidden="true" className="size-4" />
+                    Retest
+                  </>
+                )}
+              </Button>
+            </>
+          )}
         </div>
       </header>
 
@@ -339,6 +482,9 @@ export function ScanDetailView({
         receipt={parsedCoverage}
         findingsCount={scanFindings.length}
       />
+
+      {/* Scan-to-Scan Comparison */}
+      <ScanDiffPanel diff={diff} />
 
       {/* Episode findings */}
       <section

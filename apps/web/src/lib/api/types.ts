@@ -33,6 +33,12 @@ export type DomainAuthConfigSummaryOut = ApiSchemas["DomainAuthConfigSummaryOut"
 
 export type ScanCreateIn = ApiSchemas["ScanCreateIn"];
 export type ScanCreateOut = ApiSchemas["ScanCreateOut"];
+export type ScanRetestIn = ApiSchemas["ScanRetestIn"];
+export type ScanDiffOut = ApiSchemas["ScanDiffOut"];
+export type ScanDiffBaselineOut = ApiSchemas["ScanDiffBaselineOut"];
+export type ScanDiffSummaryOut = ApiSchemas["ScanDiffSummaryOut"];
+export type ScanDiffItemOut = ApiSchemas["ScanDiffItemOut"];
+export type DiffCategory = ScanDiffItemOut["category"];
 export type ScanOut = ApiSchemas["ScanOut"];
 export type ScanListOut = ApiSchemas["ScanListOut"];
 export type ScanQuotaOut = ApiSchemas["ScanQuotaOut"];
@@ -55,6 +61,9 @@ export type ListDomainScansQuery = NonNullable<
 >;
 export type ListScanEventsQuery = NonNullable<
   operations["list_scan_events_api_v1_scans__scan_id__events_get"]["parameters"]["query"]
+>;
+export type GetScanDiffQuery = NonNullable<
+  operations["get_scan_diff_api_v1_scans__scan_id__diff_get"]["parameters"]["query"]
 >;
 export type ListFindingsQuery = NonNullable<
   operations["list_findings_api_v1_findings_get"]["parameters"]["query"]

@@ -85,6 +85,8 @@ function sessionPayload(session: Session) {
   };
 }
 
+const DEFAULT_WEB_BASE_URL = `http://127.0.0.1:${process.env.PLAYWRIGHT_WEB_PORT ?? "3000"}`;
+
 /**
  * Inject the session before any app code runs: localStorage for the browser
  * client, and the base64url cookie the server client/middleware reads.
@@ -93,7 +95,7 @@ function sessionPayload(session: Session) {
 export async function injectSession(
   page: import("@playwright/test").Page,
   session: Session,
-  baseURL = "http://127.0.0.1:3000",
+  baseURL = DEFAULT_WEB_BASE_URL,
 ) {
   const stored = sessionPayload(session);
   const cookieValue = `base64-${Buffer.from(JSON.stringify(stored), "utf8").toString("base64url")}`;
@@ -160,6 +162,7 @@ export async function seedCompletedScanAndFindingsInTestDb(params: {
   domainName: string;
 }): Promise<{
   scanId: string;
+  baseScanId: string;
   confirmedFindingId: string;
   suspectedFindingId: string;
 }> {
@@ -240,22 +243,41 @@ export async function seedCompletedScanAndFindingsInTestDb(params: {
       notes: ["payload_refused:destructive_payload_refused"],
     };
 
+    const baseScanInsert = await client.query<{ id: string }>(
+      `
+      insert into public.scans (
+        workspace_id, domain_id, mode, policy_mode, environment, trigger, status,
+        started_at, finished_at, coverage, llm_tokens, llm_calls, cost_estimate_usd,
+        deterministic_ratio, created_at
+      )
+      values (
+        $1::uuid, $2::uuid, 'black_box', 'deep', $3::public.environment,
+        'manual', 'completed',
+        now() - interval '15 minutes', now() - interval '14 minutes',
+        $4::jsonb, 1800, 1, 0.0050, 0.9900, now() - interval '15 minutes'
+      )
+      returning id
+      `,
+      [dom.workspace_id, params.domainId, dom.environment, JSON.stringify(coverage)],
+    );
+    const baseScanId = baseScanInsert.rows[0].id;
+
     const scanInsert = await client.query<{ id: string }>(
       `
       insert into public.scans (
         workspace_id, domain_id, mode, policy_mode, environment, trigger, status,
         started_at, finished_at, coverage, llm_tokens, llm_calls, cost_estimate_usd,
-        deterministic_ratio
+        deterministic_ratio, parent_scan_id
       )
       values (
         $1::uuid, $2::uuid, 'black_box', 'deep', $3::public.environment,
         'manual', 'partial',
         now() - interval '90 seconds', now() - interval '5 seconds',
-        $4::jsonb, 4200, 3, 0.0125, 0.9840
+        $4::jsonb, 4200, 3, 0.0125, 0.9840, $5::uuid
       )
       returning id
       `,
-      [dom.workspace_id, params.domainId, dom.environment, JSON.stringify(coverage)],
+      [dom.workspace_id, params.domainId, dom.environment, JSON.stringify(coverage), baseScanId],
     );
     const scanId = scanInsert.rows[0].id;
 
@@ -280,6 +302,18 @@ export async function seedCompletedScanAndFindingsInTestDb(params: {
       );
     }
 
+    const sqliEvidence = {
+      kind: "sql_injection",
+      technique: "error_based",
+      parameter: "q",
+      baseline_status: 200,
+      probe_statuses: [500],
+      error_signature: "sqlite3.OperationalError",
+      repeatable: true,
+      request_url: `https://${params.domainName}/api/items?q=%27`,
+    };
+    const sqliFingerprint = `fp-sqli-${scanId.slice(0, 8)}`;
+
     const confirmedInsert = await client.query<{ id: string }>(
       `
       insert into public.findings (
@@ -289,34 +323,36 @@ export async function seedCompletedScanAndFindingsInTestDb(params: {
         impact, owasp_category, evidence
       )
       values (
-        $1::uuid, $2::uuid, $3::uuid, $3::uuid,
-        $4, 'sql_injection', 'critical', 'confirmed', 'open',
+        $1::uuid, $2::uuid, $3::uuid, $4::uuid,
+        $5, 'sql_injection', 'critical', 'confirmed', 'open',
         '/api/items', 'GET', 'q',
         'SQL injection in item search',
         'Parameter q triggers repeatable SQL error signatures.',
         'An attacker could read arbitrary rows from the database.',
         'A03:2021 - Injection',
-        $5::jsonb
+        $6::jsonb
       )
       returning id
       `,
       [
         dom.workspace_id,
         params.domainId,
+        baseScanId,
         scanId,
-        `fp-sqli-${scanId.slice(0, 8)}`,
-        JSON.stringify({
-          kind: "sql_injection",
-          technique: "error_based",
-          parameter: "q",
-          baseline_status: 200,
-          probe_statuses: [500],
-          error_signature: "sqlite3.OperationalError",
-          repeatable: true,
-          request_url: `https://${params.domainName}/api/items?q=%27`,
-        }),
+        sqliFingerprint,
+        JSON.stringify(sqliEvidence),
       ],
     );
+
+    const bolaEvidence = {
+      kind: "bola_idor",
+      identifier_location: "path",
+      statuses: [200, 200],
+      similarity: 0.412,
+      confirmation_requires_second_identity: true,
+      request_url: `https://${params.domainName}/api/orders/1001`,
+    };
+    const bolaFingerprint = `fp-bola-${scanId.slice(0, 8)}`;
 
     const suspectedInsert = await client.query<{ id: string }>(
       `
@@ -342,22 +378,192 @@ export async function seedCompletedScanAndFindingsInTestDb(params: {
         dom.workspace_id,
         params.domainId,
         scanId,
-        `fp-bola-${scanId.slice(0, 8)}`,
-        JSON.stringify({
-          kind: "bola_idor",
-          identifier_location: "path",
-          statuses: [200, 200],
-          similarity: 0.412,
-          confirmation_requires_second_identity: true,
-          request_url: `https://${params.domainName}/api/orders/1001`,
-        }),
+        bolaFingerprint,
+        JSON.stringify(bolaEvidence),
+      ],
+    );
+
+    await client.query(
+      `
+      insert into public.scan_findings (
+        workspace_id, domain_id, scan_id, finding_id,
+        fingerprint, vuln_type, severity, confidence, finding_status,
+        endpoint_path, http_method, parameter, title, description,
+        impact, owasp_category, evidence
+      )
+      values
+      (
+        $1::uuid, $2::uuid, $3::uuid, $4::uuid,
+        $5, 'sql_injection', 'critical', 'confirmed', 'open',
+        '/api/items', 'GET', 'q',
+        'SQL injection in item search',
+        'Parameter q triggers repeatable SQL error signatures.',
+        'An attacker could read arbitrary rows from the database.',
+        'A03:2021 - Injection',
+        $6::jsonb
+      ),
+      (
+        $1::uuid, $2::uuid, $7::uuid, $4::uuid,
+        $5, 'sql_injection', 'critical', 'confirmed', 'open',
+        '/api/items', 'GET', 'q',
+        'SQL injection in item search',
+        'Parameter q triggers repeatable SQL error signatures.',
+        'An attacker could read arbitrary rows from the database.',
+        'A03:2021 - Injection',
+        $6::jsonb
+      ),
+      (
+        $1::uuid, $2::uuid, $7::uuid, $8::uuid,
+        $9, 'bola_idor', 'high', 'suspected', 'open',
+        '/api/orders/{id}', 'GET', 'id',
+        'Possible broken object-level authorization',
+        'Two identifiers returned structurally different responses; requires a second tenant identity to confirm.',
+        'Cross-tenant record disclosure if authorization checks are missing.',
+        'A01:2021 - Broken Access Control',
+        $10::jsonb
+      )
+      `,
+      [
+        dom.workspace_id,
+        params.domainId,
+        baseScanId,
+        confirmedInsert.rows[0].id,
+        sqliFingerprint,
+        JSON.stringify(sqliEvidence),
+        scanId,
+        suspectedInsert.rows[0].id,
+        bolaFingerprint,
+        JSON.stringify(bolaEvidence),
       ],
     );
 
     return {
       scanId,
+      baseScanId,
       confirmedFindingId: confirmedInsert.rows[0].id,
       suspectedFindingId: suspectedInsert.rows[0].id,
     };
+  });
+}
+
+export async function seedDiffScenarioInTestDb(params: {
+  email: string;
+  domainName: string;
+}): Promise<{ domainId: string; scan1Id: string; scan2Id: string }> {
+  return withDb(async (client) => {
+    const userRes = await client.query<{ id: string }>(
+      "select id from auth.users where email = $1",
+      [params.email],
+    );
+    const userId = userRes.rows[0]?.id;
+    if (!userId) throw new Error(`User ${params.email} not found`);
+
+    const wsRes = await client.query<{ workspace_id: string }>(
+      "select workspace_id from public.workspace_members where user_id = $1::uuid limit 1",
+      [userId],
+    );
+    const workspaceId = wsRes.rows[0]?.workspace_id;
+    if (!workspaceId) throw new Error(`Workspace for ${params.email} not found`);
+
+    const domRes = await client.query<{ id: string }>(
+      `
+      insert into public.domains (
+        workspace_id, name, environment, verification_status, verified_at,
+        consent_version, consent_at
+      )
+      values ($1::uuid, $2, 'staging', 'verified', now(), '2026-11-v1', now())
+      returning id
+      `,
+      [workspaceId, params.domainName],
+    );
+    const domainId = domRes.rows[0].id;
+
+    const s1 = await client.query<{ id: string }>(
+      `
+      insert into public.scans (
+        workspace_id, domain_id, mode, policy_mode, environment, trigger, status,
+        started_at, finished_at, created_at
+      )
+      values (
+        $1::uuid, $2::uuid, 'black_box', 'deep', 'staging', 'manual', 'completed',
+        now() - interval '20 minutes', now() - interval '19 minutes', now() - interval '20 minutes'
+      )
+      returning id
+      `,
+      [workspaceId, domainId],
+    );
+    const scan1Id = s1.rows[0].id;
+
+    const s2 = await client.query<{ id: string }>(
+      `
+      insert into public.scans (
+        workspace_id, domain_id, mode, policy_mode, environment, trigger, status,
+        parent_scan_id, started_at, finished_at, created_at
+      )
+      values (
+        $1::uuid, $2::uuid, 'black_box', 'deep', 'staging', 'manual', 'completed',
+        $3::uuid, now() - interval '5 minutes', now() - interval '4 minutes', now() - interval '5 minutes'
+      )
+      returning id
+      `,
+      [workspaceId, domainId, scan1Id],
+    );
+    const scan2Id = s2.rows[0].id;
+
+    const findingsSpec = [
+      { key: "persist", sev: "high", conf: "confirmed", status: "open", first: scan1Id, last: scan2Id, in1: true, in2: true, s2Status: "open", title: "Persistent header issue" },
+      { key: "fixed", sev: "critical", conf: "confirmed", status: "verified_fixed", first: scan1Id, last: scan1Id, in1: true, in2: false, s2Status: "open", title: "Fixed SQL injection" },
+      { key: "new", sev: "medium", conf: "confirmed", status: "open", first: scan2Id, last: scan2Id, in1: false, in2: true, s2Status: "open", title: "New XSS reflection" },
+      { key: "reg", sev: "critical", conf: "confirmed", status: "regression", first: scan1Id, last: scan2Id, in1: false, in2: true, s2Status: "regression", title: "Regressed auth bypass" },
+    ];
+
+    for (const item of findingsSpec) {
+      const fp = `fp-${item.key}-${scan2Id.slice(0, 8)}`;
+      const fRes = await client.query<{ id: string }>(
+        `
+        insert into public.findings (
+          workspace_id, domain_id, first_seen_scan_id, last_seen_scan_id,
+          fingerprint, vuln_type, severity, confidence, status,
+          endpoint_path, http_method, parameter, title
+        )
+        values (
+          $1::uuid, $2::uuid, $3::uuid, $4::uuid,
+          $5, 'sql_injection', $6::public.severity, $7::public.confidence,
+          $8::public.finding_status, '/api/test', 'GET', 'id', $9
+        )
+        returning id
+        `,
+        [workspaceId, domainId, item.first, item.last, fp, item.sev, item.conf, item.status, item.title],
+      );
+      const fid = fRes.rows[0].id;
+      if (item.in1) {
+        await client.query(
+          `
+          insert into public.scan_findings (
+            workspace_id, domain_id, scan_id, finding_id, fingerprint,
+            vuln_type, severity, confidence, finding_status,
+            endpoint_path, http_method, parameter, title
+          )
+          values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'sql_injection', $6::public.severity, $7::public.confidence, 'open', '/api/test', 'GET', 'id', $8)
+          `,
+          [workspaceId, domainId, scan1Id, fid, fp, item.sev, item.conf, item.title],
+        );
+      }
+      if (item.in2) {
+        await client.query(
+          `
+          insert into public.scan_findings (
+            workspace_id, domain_id, scan_id, finding_id, fingerprint,
+            vuln_type, severity, confidence, finding_status,
+            endpoint_path, http_method, parameter, title
+          )
+          values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'sql_injection', $6::public.severity, $7::public.confidence, $8::public.finding_status, '/api/test', 'GET', 'id', $9)
+          `,
+          [workspaceId, domainId, scan2Id, fid, fp, item.sev, item.conf, item.s2Status, item.title],
+        );
+      }
+    }
+
+    return { domainId, scan1Id, scan2Id };
   });
 }

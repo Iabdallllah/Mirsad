@@ -3,11 +3,14 @@ import {
   buildForwardHeaders,
   buildResponseHeaders,
   buildSafeProxyPath,
+  getReportDownloadKind,
+  isValidDownloadContentType,
   resolveLockedUpstreamUrl,
+  sanitizeContentDisposition,
 } from "@/lib/api/proxy";
 
 describe("BFF proxy path and origin locks", () => {
-  it("accepts only declared /api/v1 resource routes", () => {
+  it("accepts only declared /api/v1 resource routes including diff, retest, and reports", () => {
     expect(buildSafeProxyPath(["me"])).toBe("me");
     expect(buildSafeProxyPath(["domains"])).toBe("domains");
     expect(buildSafeProxyPath(["domains", "dom-123", "verify"])).toBe(
@@ -15,6 +18,18 @@ describe("BFF proxy path and origin locks", () => {
     );
     expect(buildSafeProxyPath(["scans", "scan-123", "cancel"])).toBe(
       "scans/scan-123/cancel",
+    );
+    expect(buildSafeProxyPath(["scans", "scan-123", "diff"])).toBe(
+      "scans/scan-123/diff",
+    );
+    expect(buildSafeProxyPath(["scans", "scan-123", "retest"])).toBe(
+      "scans/scan-123/retest",
+    );
+    expect(buildSafeProxyPath(["scans", "scan-123", "report", "pdf"])).toBe(
+      "scans/scan-123/report/pdf",
+    );
+    expect(buildSafeProxyPath(["scans", "scan-123", "report", "sarif"])).toBe(
+      "scans/scan-123/report/sarif",
     );
     expect(buildSafeProxyPath(["findings", "find-123"])).toBe("findings/find-123");
   });
@@ -27,6 +42,10 @@ describe("BFF proxy path and origin locks", () => {
     expect(buildSafeProxyPath(["webhooks", "github"])).toBeNull();
     expect(buildSafeProxyPath(["ready"])).toBeNull();
     expect(buildSafeProxyPath(["domains", "dom-1", "verify", "extra"])).toBeNull();
+    expect(buildSafeProxyPath(["scans", "scan-1", "report"])).toBeNull();
+    expect(buildSafeProxyPath(["scans", "scan-1", "report", "html"])).toBeNull();
+    expect(buildSafeProxyPath(["scans", "scan-1", "report", "pdf", "extra"])).toBeNull();
+    expect(buildSafeProxyPath(["domains", "dom-1", "report", "pdf"])).toBeNull();
   });
 
   it("locks resolved upstream URLs to the configured FastAPI origin and base path", () => {
@@ -62,15 +81,25 @@ describe("BFF proxy path and origin locks", () => {
     });
 
     expect(forwarded.get("Authorization")).toBe("Bearer server-verified-jwt");
+    expect(forwarded.get("Accept")).toBe("application/json");
     expect(forwarded.get("Cookie")).toBeNull();
     expect(forwarded.get("Host")).toBeNull();
     expect(forwarded.get("X-Forwarded-For")).toBeNull();
     expect(forwarded.get("Idempotency-Key")).toBe("idem-123");
     expect(forwarded.get("Content-Type")).toBe("application/json");
 
+    const pdfForward = buildForwardHeaders({
+      accessToken: "server-verified-jwt",
+      requestId: "req-2",
+      incomingHeaders: incoming,
+      downloadKind: "pdf",
+    });
+    expect(pdfForward.get("Accept")).toBe("application/pdf, application/json");
+
     const resp = buildResponseHeaders(
       new Headers({
         "content-type": "application/json",
+        "content-disposition": 'attachment; filename="sneaky.pdf"',
         "set-cookie": "leak=1",
         "x-internal-secret": "nope",
       }),
@@ -78,7 +107,73 @@ describe("BFF proxy path and origin locks", () => {
     );
     expect(resp.get("set-cookie")).toBeNull();
     expect(resp.get("x-internal-secret")).toBeNull();
+    expect(resp.get("content-disposition")).toBeNull();
     expect(resp.get("cache-control")).toBe("no-store");
+    expect(resp.get("x-content-type-options")).toBe("nosniff");
     expect(resp.get("content-type")).toBe("application/json");
+  });
+
+  it("validates PDF and SARIF download headers strictly and blocks unsafe Content-Disposition", () => {
+    expect(getReportDownloadKind("scans/scan-123/report/pdf")).toBe("pdf");
+    expect(getReportDownloadKind("scans/scan-123/report/sarif")).toBe("sarif");
+    expect(getReportDownloadKind("scans/scan-123/diff")).toBeNull();
+
+    expect(
+      sanitizeContentDisposition('attachment; filename="mirsad-scan-1234.pdf"', "pdf"),
+    ).toBe('attachment; filename="mirsad-scan-1234.pdf"');
+    expect(
+      sanitizeContentDisposition('attachment; filename="mirsad-scan-1234.sarif.json"', "sarif"),
+    ).toBe('attachment; filename="mirsad-scan-1234.sarif.json"');
+    expect(sanitizeContentDisposition('inline; filename="evil.pdf"', "pdf")).toBeNull();
+    expect(sanitizeContentDisposition('attachment; filename="../evil.pdf"', "pdf")).toBeNull();
+    expect(sanitizeContentDisposition('attachment; filename="evil.html"', "pdf")).toBeNull();
+    expect(sanitizeContentDisposition('attachment; filename="a.pdf"; evil=1', "pdf")).toBeNull();
+
+    const pdfHeaders = new Headers({
+      "content-type": "application/pdf",
+      "content-disposition": 'attachment; filename="mirsad-scan-abcd.pdf"',
+      "set-cookie": "leak=1",
+    });
+    expect(isValidDownloadContentType(pdfHeaders, "pdf")).toBe(true);
+    expect(isValidDownloadContentType(pdfHeaders, "sarif")).toBe(false);
+
+    const builtPdf = buildResponseHeaders(pdfHeaders, "req-pdf", { downloadKind: "pdf" });
+    expect(builtPdf.get("content-type")).toBe("application/pdf");
+    expect(builtPdf.get("content-disposition")).toBe('attachment; filename="mirsad-scan-abcd.pdf"');
+    expect(builtPdf.get("cache-control")).toBe("no-store");
+    expect(builtPdf.get("x-content-type-options")).toBe("nosniff");
+    expect(builtPdf.get("set-cookie")).toBeNull();
+
+    const sarifHeaders = new Headers({
+      "content-type": "application/sarif+json",
+      "content-disposition": 'attachment; filename="mirsad-scan-abcd.sarif.json"',
+    });
+    expect(isValidDownloadContentType(sarifHeaders, "sarif")).toBe(true);
+    const builtSarif = buildResponseHeaders(sarifHeaders, "req-sarif", { downloadKind: "sarif" });
+    expect(builtSarif.get("content-type")).toBe("application/sarif+json");
+    expect(builtSarif.get("content-disposition")).toBe(
+      'attachment; filename="mirsad-scan-abcd.sarif.json"',
+    );
+    expect(builtSarif.get("cache-control")).toBe("no-store");
+
+    // Non-download route must strip application/pdf even if upstream tried to send it
+    const nonDownloadPdf = buildResponseHeaders(pdfHeaders, "req-non-dl");
+    expect(nonDownloadPdf.get("content-type")).toBeNull();
+    expect(nonDownloadPdf.get("content-disposition")).toBeNull();
+
+    // Unsafe HTML content-type on download route is rejected
+    expect(
+      isValidDownloadContentType(new Headers({ "content-type": "text/html" }), "pdf"),
+    ).toBe(false);
+    const unsafeHtml = buildResponseHeaders(
+      new Headers({
+        "content-type": "text/html",
+        "content-disposition": 'attachment; filename="mirsad-scan-abcd.pdf"',
+      }),
+      "req-html",
+      { downloadKind: "pdf" },
+    );
+    expect(unsafeHtml.get("content-type")).toBeNull();
+    expect(unsafeHtml.get("content-disposition")).toBeNull();
   });
 });

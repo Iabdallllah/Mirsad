@@ -41,8 +41,9 @@ test("open-redirect next values are sanitized", async ({ page }) => {
   const url = new URL((await authorizeRequest).url());
   const redirectTo = url.searchParams.get("redirect_to") ?? "";
 
+  const expectedOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_WEB_PORT ?? "3000"}`;
   expect(url.hostname).toBe("127.0.0.1");
-  expect(redirectTo).toBe("http://127.0.0.1:3000/auth/callback?next=%2Fdashboard");
+  expect(redirectTo).toBe(`${expectedOrigin}/auth/callback?next=%2Fdashboard`);
   expect(redirectTo).not.toContain("evil.example");
 });
 

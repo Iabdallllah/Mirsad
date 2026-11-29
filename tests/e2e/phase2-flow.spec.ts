@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {
@@ -7,6 +8,7 @@ import {
   markDomainVerifiedInTestDb,
   mintSession,
   seedCompletedScanAndFindingsInTestDb,
+  seedDiffScenarioInTestDb,
 } from "./helpers";
 
 /**
@@ -169,10 +171,71 @@ test("Phase 2 onboarding, verification, consent, auth-config, scan launch, recei
   await expect(receipt).toContainText("destructive_payload_refused");
   await expect(receipt).toContainText("/api/upstream-health");
 
+  // 8b. Scan Diff summary + PDF & SARIF downloads via hardened BFF proxy
+  const diffSection = page.getByTestId("scan-diff");
+  await expect(diffSection).toBeVisible();
+  await expect(page.getByTestId("diff-new-count")).toHaveText("1");
+  await expect(page.getByTestId("diff-persistent-count")).toHaveText("1");
+
+  const [pdfResp, pdfDownload] = await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.url().includes(`/api/v1/scans/${seeded.scanId}/report/pdf`) &&
+        res.request().method() === "GET",
+    ),
+    page.waitForEvent("download"),
+    page.getByTestId("report-download").click(),
+  ]);
+  expect(pdfResp.status()).toBe(200);
+  expect(pdfResp.headers()["content-type"]).toContain("application/pdf");
+  expect(pdfResp.headers()["cache-control"]).toBe("no-store");
+  expect(pdfResp.headers()["content-disposition"]).toMatch(/^attachment;\s*filename="mirsad-scan-/);
+  const pdfPath = await pdfDownload.path();
+  expect(pdfPath).toBeTruthy();
+  const pdfBytes = readFileSync(pdfPath!);
+  expect(pdfBytes.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+
+  const [sarifResp, sarifDownload] = await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.url().includes(`/api/v1/scans/${seeded.scanId}/report/sarif`) &&
+        res.request().method() === "GET",
+    ),
+    page.waitForEvent("download"),
+    page.getByTestId("report-download-sarif").click(),
+  ]);
+  expect(sarifResp.status()).toBe(200);
+  expect(sarifResp.headers()["content-type"]).toContain("application/sarif+json");
+  expect(sarifResp.headers()["cache-control"]).toBe("no-store");
+  expect(sarifResp.headers()["content-disposition"]).toMatch(/\.sarif\.json"$/);
+  const sarifPath = await sarifDownload.path();
+  expect(sarifPath).toBeTruthy();
+  const sarifJson = JSON.parse(readFileSync(sarifPath!, "utf8")) as {
+    version: string;
+    runs: { results: unknown[] }[];
+  };
+  expect(sarifJson.version).toBe("2.1.0");
+  expect(sarifJson.runs[0].results.length).toBe(2);
+
   const scanAxe = await new AxeBuilder({ page }).analyze();
   expect(
     scanAxe.violations.filter((v) => v.impact === "serious" || v.impact === "critical"),
   ).toEqual([]);
+
+  // 8c. Retest action sends Idempotency-Key and queues a child scan, then cancel it
+  const [retestReq] = await Promise.all([
+    page.waitForRequest(
+      (req) =>
+        req.url().includes(`/api/v1/scans/${seeded.scanId}/retest`) &&
+        req.method() === "POST",
+    ),
+    page.getByTestId("retest-scan").click(),
+  ]);
+  expect(retestReq.headers()["idempotency-key"]).toBeTruthy();
+  await expect(page).toHaveURL(/\/pentests\/[0-9a-f-]+$/);
+  await expect(page.getByTestId("scan-status")).toHaveText("Queued");
+  await page.getByTestId("cancel-scan").click();
+  await expect(page.getByTestId("scan-status")).toHaveText("Cancelled");
 
   // 9. Findings workspace: Confirmed vs Suspected, drawer, detail page, PATCH triage
   await page.goto("/issues");
@@ -254,4 +317,41 @@ test("Phase 2 onboarding, verification, consent, auth-config, scan launch, recei
   await page.getByTestId("confirm-typing").fill(prodDomain);
   await page.getByRole("button", { name: "Delete domain" }).click();
   await expect(page.getByText(prodDomain)).toHaveCount(0);
+});
+
+test("Phase 2 scan diff classifies new, persistent, verified_fixed, and regression", async ({
+  page,
+}) => {
+  const suffix = Math.random().toString(36).slice(2, 10);
+  const email = await createConfirmedUser(`e2e-diff-${suffix}`);
+  const session = await mintSession(email);
+  await injectSession(page, session);
+
+  const seeded = await seedDiffScenarioInTestDb({
+    email,
+    domainName: `diff-e2e-${suffix}.example.com`,
+  });
+
+  await page.goto(`/pentests/${seeded.scan2Id}`);
+  const diffSection = page.getByTestId("scan-diff");
+  await expect(diffSection).toBeVisible();
+  await expect(page.getByTestId("diff-new-count")).toHaveText("1");
+  await expect(page.getByTestId("diff-persistent-count")).toHaveText("1");
+  await expect(page.getByTestId("diff-verified-fixed-count")).toHaveText("1");
+  await expect(page.getByTestId("diff-regression-count")).toHaveText("1");
+  await expect(diffSection).toContainText("New XSS reflection");
+  await expect(diffSection).toContainText("Persistent header issue");
+  await expect(diffSection).toContainText("Fixed SQL injection");
+  await expect(diffSection).toContainText("Regressed auth bypass");
+
+  const diffAxe = await new AxeBuilder({ page }).analyze();
+  expect(
+    diffAxe.violations.filter((v) => v.impact === "serious" || v.impact === "critical"),
+  ).toEqual([]);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
 });

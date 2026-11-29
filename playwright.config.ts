@@ -46,6 +46,13 @@ const databaseUrl =
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 const testEncryptionKey =
   process.env.ENCRYPTION_KEY || randomBytes(32).toString("hex");
+const apiPort = process.env.PLAYWRIGHT_API_PORT ?? "8000";
+const webPort = process.env.PLAYWRIGHT_WEB_PORT ?? "3000";
+const webBaseUrl = `http://127.0.0.1:${webPort}`;
+const apiBaseUrl = `http://127.0.0.1:${apiPort}/api/v1`;
+const webCommand =
+  process.env.PLAYWRIGHT_WEB_COMMAND ??
+  `npm run dev --workspace apps/web -- --port ${webPort}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -55,16 +62,15 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: [["list"]],
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL: webBaseUrl,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {
-      command:
-        "uv run --directory services/api --no-sync uvicorn app.main:app --host 127.0.0.1 --port 8000",
-      url: "http://127.0.0.1:8000/health",
+      command: `uv run --directory services/api --no-sync uvicorn app.main:app --host 127.0.0.1 --port ${apiPort}`,
+      url: `http://127.0.0.1:${apiPort}/health`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
       env: {
@@ -76,16 +82,16 @@ export default defineConfig({
       },
     },
     {
-      command: "npm run dev --workspace apps/web -- --port 3000",
-      url: "http://127.0.0.1:3000/sign-in",
+      command: webCommand,
+      url: `${webBaseUrl}/sign-in`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
       env: {
         ...localEnv,
         NEXT_PUBLIC_SUPABASE_URL: supabaseUrl,
         NEXT_PUBLIC_API_BASE_URL:
-          process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1",
-        API_BASE_URL: "http://127.0.0.1:8000/api/v1",
+          process.env.NEXT_PUBLIC_API_BASE_URL ?? apiBaseUrl,
+        API_BASE_URL: apiBaseUrl,
       },
     },
   ],

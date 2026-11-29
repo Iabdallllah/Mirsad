@@ -16,7 +16,10 @@ const DOMAIN_SUBRESOURCES = new Set([
   "auth-config",
   "scans",
 ]);
-const SCAN_SUBRESOURCES = new Set(["cancel", "events"]);
+const SCAN_SUBRESOURCES = new Set(["cancel", "events", "diff", "retest"]);
+const SCAN_REPORT_FORMATS = new Set(["pdf", "sarif"]);
+
+export type ReportDownloadKind = "pdf" | "sarif";
 
 export function isAllowedMethod(method: string): boolean {
   return ALLOWED_METHODS.has(method.toUpperCase());
@@ -27,14 +30,14 @@ export function isAllowedMethod(method: string): boolean {
  * Rejects dots (`.`, `..`), percent signs, slashes, colons, and unknown routes.
  */
 export function buildSafeProxyPath(segments: readonly string[]): string | null {
-  if (segments.length === 0 || segments.length > 3) return null;
+  if (segments.length === 0 || segments.length > 4) return null;
   for (const segment of segments) {
     if (!SAFE_SEGMENT_RE.test(segment)) {
       return null;
     }
   }
 
-  const [resource, id, subresource] = segments;
+  const [resource, id, subresource, fourth] = segments;
   if (resource === "me" && segments.length === 1) {
     return "me";
   }
@@ -51,6 +54,15 @@ export function buildSafeProxyPath(segments: readonly string[]): string | null {
     if (segments.length === 3 && id && subresource && SCAN_SUBRESOURCES.has(subresource)) {
       return `scans/${encodeURIComponent(id)}/${subresource}`;
     }
+    if (
+      segments.length === 4 &&
+      id &&
+      subresource === "report" &&
+      fourth &&
+      SCAN_REPORT_FORMATS.has(fourth)
+    ) {
+      return `scans/${encodeURIComponent(id)}/report/${fourth}`;
+    }
     return null;
   }
   if (resource === "findings") {
@@ -60,6 +72,45 @@ export function buildSafeProxyPath(segments: readonly string[]): string | null {
   }
 
   return null;
+}
+
+export function getReportDownloadKind(safeRelativePath: string): ReportDownloadKind | null {
+  const match = /^scans\/[a-zA-Z0-9_-]{1,128}\/report\/(pdf|sarif)$/.exec(safeRelativePath);
+  if (!match) return null;
+  return match[1] as ReportDownloadKind;
+}
+
+const SAFE_PDF_DISPOSITION_RE =
+  /^attachment;\s*filename="([a-zA-Z0-9][a-zA-Z0-9._-]{0,95}\.pdf)"$/i;
+const SAFE_SARIF_DISPOSITION_RE =
+  /^attachment;\s*filename="([a-zA-Z0-9][a-zA-Z0-9._-]{0,90}\.sarif\.json)"$/i;
+
+export function sanitizeContentDisposition(
+  raw: string | null,
+  downloadKind: ReportDownloadKind,
+): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\r\n/\\]/.test(trimmed) || trimmed.includes("..")) {
+    return null;
+  }
+  const matcher =
+    downloadKind === "pdf" ? SAFE_PDF_DISPOSITION_RE : SAFE_SARIF_DISPOSITION_RE;
+  const match = matcher.exec(trimmed);
+  if (!match?.[1]) return null;
+  return `attachment; filename="${match[1]}"`;
+}
+
+export function isValidDownloadContentType(
+  upstreamHeaders: Headers,
+  downloadKind: ReportDownloadKind,
+): boolean {
+  const contentType = upstreamHeaders.get("content-type")?.trim();
+  if (!contentType) return false;
+  if (downloadKind === "pdf") {
+    return /^application\/pdf(?:\s*;.*)?$/i.test(contentType);
+  }
+  return /^application\/sarif\+json(?:\s*;.*)?$/i.test(contentType);
 }
 
 /**
@@ -101,10 +152,18 @@ export function buildForwardHeaders(params: {
   accessToken: string;
   requestId: string;
   incomingHeaders: Headers;
+  downloadKind?: ReportDownloadKind | null;
 }): Headers {
+  const acceptHeader =
+    params.downloadKind === "pdf"
+      ? "application/pdf, application/json"
+      : params.downloadKind === "sarif"
+        ? "application/sarif+json, application/json"
+        : "application/json";
+
   const headers = new Headers({
     Authorization: `Bearer ${params.accessToken}`,
-    Accept: "application/json",
+    Accept: acceptHeader,
     "x-request-id": params.requestId,
   });
 
@@ -128,14 +187,46 @@ export function buildForwardHeaders(params: {
 export function buildResponseHeaders(
   upstreamHeaders: Headers,
   fallbackRequestId: string,
+  options?: { downloadKind?: ReportDownloadKind | null },
 ): Headers {
   const headers = new Headers({
     "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
     "x-request-id": sanitizeRequestId(
       upstreamHeaders.get("x-request-id") ?? fallbackRequestId,
     ),
   });
   const contentType = upstreamHeaders.get("content-type")?.trim();
+  const downloadKind = options?.downloadKind ?? null;
+
+  if (downloadKind === "pdf" && contentType && /^application\/pdf(?:\s*;.*)?$/i.test(contentType)) {
+    headers.set("content-type", "application/pdf");
+    const safeDisposition = sanitizeContentDisposition(
+      upstreamHeaders.get("content-disposition"),
+      "pdf",
+    );
+    if (safeDisposition) {
+      headers.set("content-disposition", safeDisposition);
+    }
+    return headers;
+  }
+
+  if (
+    downloadKind === "sarif" &&
+    contentType &&
+    /^application\/sarif\+json(?:\s*;.*)?$/i.test(contentType)
+  ) {
+    headers.set("content-type", "application/sarif+json");
+    const safeDisposition = sanitizeContentDisposition(
+      upstreamHeaders.get("content-disposition"),
+      "sarif",
+    );
+    if (safeDisposition) {
+      headers.set("content-disposition", safeDisposition);
+    }
+    return headers;
+  }
+
   if (contentType && /^application\/json(?:\s*;.*)?$/i.test(contentType)) {
     headers.set("content-type", contentType);
   }
