@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, cast
 
 import asyncpg
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 
 from app.auth import get_current_user_id
@@ -16,6 +16,12 @@ from app.db import get_pool
 from app.diff import BaselineScanInfo, ScanFindingObservation, compute_scan_diff
 from app.errors import ApiError
 from app.pagination import decode_cursor, encode_cursor
+from app.reports import (
+    ReportContext,
+    build_sanitized_report_context,
+    render_pdf_report,
+    render_sarif_report,
+)
 from app.sanitizer import sanitize_data
 from app.schemas import (
     ConfidenceLiteral,
@@ -858,6 +864,126 @@ async def _load_scan_findings(
     ]
 
 
+async def _resolve_baseline_scan(
+    conn: asyncpg.Connection,
+    *,
+    workspace_id: str,
+    domain_id: str,
+    scan_id: str,
+    parent_scan_id: str | None,
+    created_at: datetime,
+    parsed_base_id: str | None = None,
+) -> BaselineScanInfo | None:
+    base_row: asyncpg.Record | None = None
+    if parsed_base_id is not None:
+        base_row = await conn.fetchrow(
+            """
+            select id, domain_id, status, trigger, policy_mode, created_at, finished_at
+            from public.scans
+            where id = $1::uuid and workspace_id = $2::uuid
+            """,
+            parsed_base_id,
+            workspace_id,
+        )
+        if base_row is None:
+            raise ApiError(404, "NOT_FOUND", "Baseline scan not found.")
+        if str(base_row["domain_id"]) != domain_id:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "Baseline scan must belong to the same domain.",
+            )
+    else:
+        if parent_scan_id is not None:
+            base_row = await conn.fetchrow(
+                """
+                select id, domain_id, status, trigger, policy_mode, created_at, finished_at
+                from public.scans
+                where id = $1::uuid and workspace_id = $2::uuid and domain_id = $3::uuid
+                """,
+                parent_scan_id,
+                workspace_id,
+                domain_id,
+            )
+        if base_row is None:
+            base_row = await conn.fetchrow(
+                """
+                select id, domain_id, status, trigger, policy_mode, created_at, finished_at
+                from public.scans
+                where workspace_id = $1::uuid
+                  and domain_id = $2::uuid
+                  and id <> $3::uuid
+                  and status in ('completed', 'partial', 'blocked', 'unreachable')
+                  and (created_at, id) < ($4::timestamptz, $3::uuid)
+                order by created_at desc, id desc
+                limit 1
+                """,
+                workspace_id,
+                domain_id,
+                scan_id,
+                created_at,
+            )
+
+    if base_row is None:
+        return None
+    return BaselineScanInfo(
+        id=str(base_row["id"]),
+        status=cast(ScanStatusLiteral, str(base_row["status"])),
+        trigger=cast(ScanTriggerLiteral, str(base_row["trigger"])),
+        policy_mode=cast(PolicyModeLiteral, str(base_row["policy_mode"])),
+        created_at=cast(datetime, base_row["created_at"]),
+        finished_at=cast(datetime | None, base_row["finished_at"]),
+    )
+
+
+async def _compute_diff_for_scan(
+    conn: asyncpg.Connection,
+    *,
+    workspace_id: str,
+    scan_id: str,
+    domain_id: str,
+    target_status: ScanStatusLiteral,
+    parent_scan_id: str | None,
+    created_at: datetime,
+    parsed_base_id: str | None = None,
+) -> ScanDiffOut:
+    baseline = await _resolve_baseline_scan(
+        conn,
+        workspace_id=workspace_id,
+        domain_id=domain_id,
+        scan_id=scan_id,
+        parent_scan_id=parent_scan_id,
+        created_at=created_at,
+        parsed_base_id=parsed_base_id,
+    )
+    if target_status in {"queued", "running"}:
+        return compute_scan_diff(
+            scan_id=scan_id,
+            domain_id=domain_id,
+            scan_status=target_status,
+            baseline=baseline,
+            base_findings=(),
+            target_findings=(),
+        )
+
+    target_findings = await _load_scan_findings(
+        conn, workspace_id=workspace_id, scan_id=scan_id
+    )
+    base_findings = (
+        await _load_scan_findings(conn, workspace_id=workspace_id, scan_id=baseline.id)
+        if baseline is not None
+        else []
+    )
+    return compute_scan_diff(
+        scan_id=scan_id,
+        domain_id=domain_id,
+        scan_status=target_status,
+        baseline=baseline,
+        base_findings=base_findings,
+        target_findings=target_findings,
+    )
+
+
 @router.get("/scans/{scan_id}/diff", response_model=ScanDiffOut)
 async def get_scan_diff(
     scan_id: str,
@@ -891,98 +1017,246 @@ async def get_scan_diff(
         if target_row is None:
             raise ApiError(404, "NOT_FOUND", "Scan not found.")
 
-        domain_id = str(target_row["domain_id"])
-        target_status = cast(ScanStatusLiteral, str(target_row["status"]))
-
-        base_row: asyncpg.Record | None = None
-        if parsed_base_id is not None:
-            base_row = await conn.fetchrow(
-                """
-                select id, domain_id, status, trigger, policy_mode, created_at, finished_at
-                from public.scans
-                where id = $1::uuid and workspace_id = $2::uuid
-                """,
-                parsed_base_id,
-                workspace.workspace_id,
-            )
-            if base_row is None:
-                raise ApiError(404, "NOT_FOUND", "Baseline scan not found.")
-            if str(base_row["domain_id"]) != domain_id:
-                raise ApiError(
-                    422,
-                    "VALIDATION_ERROR",
-                    "Baseline scan must belong to the same domain.",
-                )
-        else:
-            if target_row["parent_scan_id"] is not None:
-                base_row = await conn.fetchrow(
-                    """
-                    select id, domain_id, status, trigger, policy_mode, created_at, finished_at
-                    from public.scans
-                    where id = $1::uuid and workspace_id = $2::uuid and domain_id = $3::uuid
-                    """,
-                    str(target_row["parent_scan_id"]),
-                    workspace.workspace_id,
-                    domain_id,
-                )
-            if base_row is None:
-                base_row = await conn.fetchrow(
-                    """
-                    select id, domain_id, status, trigger, policy_mode, created_at, finished_at
-                    from public.scans
-                    where workspace_id = $1::uuid
-                      and domain_id = $2::uuid
-                      and id <> $3::uuid
-                      and status in ('completed', 'partial', 'blocked', 'unreachable')
-                      and (created_at, id) < ($4::timestamptz, $3::uuid)
-                    order by created_at desc, id desc
-                    limit 1
-                    """,
-                    workspace.workspace_id,
-                    domain_id,
-                    parsed_scan_id,
-                    target_row["created_at"],
-                )
-
-        baseline = (
-            BaselineScanInfo(
-                id=str(base_row["id"]),
-                status=cast(ScanStatusLiteral, str(base_row["status"])),
-                trigger=cast(ScanTriggerLiteral, str(base_row["trigger"])),
-                policy_mode=cast(PolicyModeLiteral, str(base_row["policy_mode"])),
-                created_at=cast(datetime, base_row["created_at"]),
-                finished_at=cast(datetime | None, base_row["finished_at"]),
-            )
-            if base_row is not None
-            else None
+        return await _compute_diff_for_scan(
+            conn,
+            workspace_id=workspace.workspace_id,
+            scan_id=parsed_scan_id,
+            domain_id=str(target_row["domain_id"]),
+            target_status=cast(ScanStatusLiteral, str(target_row["status"])),
+            parent_scan_id=(
+                str(target_row["parent_scan_id"]) if target_row["parent_scan_id"] else None
+            ),
+            created_at=cast(datetime, target_row["created_at"]),
+            parsed_base_id=parsed_base_id,
         )
 
-        if target_status in {"queued", "running"}:
-            return compute_scan_diff(
-                scan_id=parsed_scan_id,
-                domain_id=domain_id,
-                scan_status=target_status,
-                baseline=baseline,
-                base_findings=(),
-                target_findings=(),
-            )
 
-        target_findings = await _load_scan_findings(
+async def _load_report_findings(
+    conn: asyncpg.Connection,
+    *,
+    workspace_id: str,
+    scan_id: str,
+) -> list[dict[str, Any]]:
+    rows = await conn.fetch(
+        """
+        select
+          coalesce(sf.finding_id, f.id) as id,
+          sf.fingerprint,
+          sf.vuln_type,
+          sf.severity,
+          sf.confidence,
+          coalesce(f.status, sf.finding_status) as status,
+          sf.title,
+          sf.description,
+          sf.impact,
+          sf.owasp_category,
+          sf.endpoint_path,
+          sf.http_method,
+          sf.parameter,
+          coalesce(sf.evidence, f.evidence) as evidence,
+          f.first_seen_scan_id,
+          f.last_seen_scan_id,
+          f.verified_at
+        from public.scan_findings sf
+        left join public.findings f
+          on f.id = sf.finding_id and f.workspace_id = sf.workspace_id
+        where sf.scan_id = $1::uuid and sf.workspace_id = $2::uuid
+        order by sf.fingerprint asc
+        """,
+        scan_id,
+        workspace_id,
+    )
+    if not rows:
+        rows = await conn.fetch(
+            """
+            select
+              id, fingerprint, vuln_type, severity, confidence, status,
+              title, description, impact, owasp_category, endpoint_path,
+              http_method, parameter, evidence, first_seen_scan_id,
+              last_seen_scan_id, verified_at
+            from public.findings
+            where workspace_id = $2::uuid
+              and (first_seen_scan_id = $1::uuid or last_seen_scan_id = $1::uuid)
+            order by fingerprint asc
+            """,
+            scan_id,
+            workspace_id,
+        )
+
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["evidence"] = _parse_jsonb(row["evidence"])
+        items.append(item)
+    return items
+
+
+async def _load_report_context(
+    conn: asyncpg.Connection,
+    *,
+    workspace_id: str,
+    scan_id: str,
+) -> ReportContext:
+    row = await conn.fetchrow(
+        """
+        select
+          s.id, s.domain_id, s.mode, s.policy_mode, s.environment, s.trigger, s.status,
+          s.started_at, s.finished_at, s.coverage, s.score_before, s.score_after,
+          s.llm_tokens, s.llm_calls, s.cost_estimate_usd, s.deterministic_ratio,
+          s.parent_scan_id, s.error_code, s.error_message, s.created_at,
+          d.name as domain_name, d.verification_status, d.verification_method,
+          d.verified_at, d.consent_version, d.consent_at
+        from public.scans s
+        join public.domains d on d.id = s.domain_id and d.workspace_id = s.workspace_id
+        where s.id = $1::uuid and s.workspace_id = $2::uuid
+        """,
+        scan_id,
+        workspace_id,
+    )
+    if row is None:
+        raise ApiError(404, "NOT_FOUND", "Scan not found.")
+
+    scan_status = cast(ScanStatusLiteral, str(row["status"]))
+    if scan_status in {"queued", "running"}:
+        raise ApiError(
+            409,
+            "SCAN_NOT_FINISHED",
+            "Wait for the scan to finish before exporting a report.",
+        )
+
+    scan_dict = dict(row)
+    scan_dict["coverage"] = _parse_jsonb(row["coverage"])
+    domain_dict = {
+        "id": str(row["domain_id"]),
+        "name": str(row["domain_name"]),
+        "verification_status": str(row["verification_status"]),
+        "verification_method": row["verification_method"],
+        "verified_at": row["verified_at"],
+        "consent_version": row["consent_version"],
+        "consent_at": row["consent_at"],
+    }
+
+    findings = await _load_report_findings(
+        conn, workspace_id=workspace_id, scan_id=scan_id
+    )
+    event_rows = await conn.fetch(
+        """
+        select phase, level, message, created_at
+        from public.scan_events
+        where scan_id = $1::uuid
+        order by created_at asc, id asc
+        limit 200
+        """,
+        scan_id,
+    )
+    diff = await _compute_diff_for_scan(
+        conn,
+        workspace_id=workspace_id,
+        scan_id=scan_id,
+        domain_id=str(row["domain_id"]),
+        target_status=scan_status,
+        parent_scan_id=str(row["parent_scan_id"]) if row["parent_scan_id"] else None,
+        created_at=cast(datetime, row["created_at"]),
+    )
+
+    return build_sanitized_report_context(
+        scan=scan_dict,
+        domain=domain_dict,
+        findings=findings,
+        events=[dict(ev) for ev in event_rows],
+        diff=diff,
+    )
+
+
+@router.get(
+    "/scans/{scan_id}/report/sarif",
+    responses={
+        200: {
+            "description": "Sanitized SARIF 2.1.0 security report.",
+            "content": {
+                "application/sarif+json": {
+                    "schema": {"type": "string", "format": "binary"}
+                }
+            },
+        }
+    },
+)
+async def export_scan_sarif_report(
+    scan_id: str,
+    request: Request,
+    user_id: str = Depends(get_current_user_id),
+) -> Response:
+    parsed_scan_id = parse_uuid(scan_id, field_name="scan_id")
+    pool = get_pool(request)
+    async with pool.acquire() as conn:
+        workspace = await resolve_owner_workspace(conn, user_id, require_active=False)
+        ctx = await _load_report_context(
             conn, workspace_id=workspace.workspace_id, scan_id=parsed_scan_id
         )
-        base_findings = (
-            await _load_scan_findings(
-                conn, workspace_id=workspace.workspace_id, scan_id=baseline.id
-            )
-            if baseline is not None
-            else []
+
+    payload = render_sarif_report(ctx)
+    filename = f"mirsad-scan-{parsed_scan_id[:8]}.sarif.json"
+    logger.info(
+        "report exported",
+        extra={
+            "workspace_id": workspace.workspace_id,
+            "scan_id": parsed_scan_id,
+            "format": "sarif",
+        },
+    )
+    return Response(
+        content=payload,
+        media_type="application/sarif+json",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get(
+    "/scans/{scan_id}/report/pdf",
+    responses={
+        200: {
+            "description": "Sanitized light-print PDF security report.",
+            "content": {
+                "application/pdf": {
+                    "schema": {"type": "string", "format": "binary"}
+                }
+            },
+        }
+    },
+)
+async def export_scan_pdf_report(
+    scan_id: str,
+    request: Request,
+    user_id: str = Depends(get_current_user_id),
+) -> Response:
+    parsed_scan_id = parse_uuid(scan_id, field_name="scan_id")
+    pool = get_pool(request)
+    async with pool.acquire() as conn:
+        workspace = await resolve_owner_workspace(conn, user_id, require_active=False)
+        ctx = await _load_report_context(
+            conn, workspace_id=workspace.workspace_id, scan_id=parsed_scan_id
         )
 
-    return compute_scan_diff(
-        scan_id=parsed_scan_id,
-        domain_id=domain_id,
-        scan_status=target_status,
-        baseline=baseline,
-        base_findings=base_findings,
-        target_findings=target_findings,
+    payload = render_pdf_report(ctx)
+    filename = f"mirsad-scan-{parsed_scan_id[:8]}.pdf"
+    logger.info(
+        "report exported",
+        extra={
+            "workspace_id": workspace.workspace_id,
+            "scan_id": parsed_scan_id,
+            "format": "pdf",
+        },
+    )
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )

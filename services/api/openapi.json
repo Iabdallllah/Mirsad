@@ -956,6 +956,98 @@
         }
       }
     },
+    "/api/v1/scans/{scan_id}/report/sarif": {
+      "get": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "Export Scan Sarif Report",
+        "operationId": "export_scan_sarif_report_api_v1_scans__scan_id__report_sarif_get",
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sanitized SARIF 2.1.0 security report.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/sarif+json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scans/{scan_id}/report/pdf": {
+      "get": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "Export Scan Pdf Report",
+        "operationId": "export_scan_pdf_report_api_v1_scans__scan_id__report_pdf_get",
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sanitized light-print PDF security report.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/findings": {
       "get": {
         "tags": [
