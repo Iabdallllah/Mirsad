@@ -14,6 +14,7 @@ class WorkerSettings(BaseSettings):
 
     app_env: str = "development"
     database_url: str | None = None
+    litellm_config_path: str | None = None
 
     scan_max_duration_min: int = 15
     scan_max_tokens: int = 100_000

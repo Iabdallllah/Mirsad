@@ -1,0 +1,212 @@
+{
+  "version": "1.0",
+  "description": "Phase 1 Golden Benchmark manifest covering Python (FastAPI) and Node/TS (Express): 18 planted OWASP Web & API Top 10 vulnerabilities and 10 hardened negative controls.",
+  "stacks": {
+    "python-fastapi": {
+      "planted_vulnerabilities": [
+        {
+          "id": "py-sqli-error",
+          "vuln_type": "sql_injection",
+          "severity": "high",
+          "endpoint_path": "/api/products",
+          "parameter": "q",
+          "owasp": "A03:2021 - Injection"
+        },
+        {
+          "id": "py-sqli-boolean",
+          "vuln_type": "sql_injection",
+          "severity": "high",
+          "endpoint_path": "/api/catalog",
+          "parameter": "category",
+          "owasp": "A03:2021 - Injection"
+        },
+        {
+          "id": "py-xss-reflected",
+          "vuln_type": "reflected_xss",
+          "severity": "high",
+          "endpoint_path": "/search",
+          "parameter": "query",
+          "owasp": "A03:2021 - Injection"
+        },
+        {
+          "id": "py-bola-path",
+          "vuln_type": "bola_idor",
+          "severity": "high",
+          "endpoint_path": "/api/orders/{id}",
+          "parameter": "order_id",
+          "owasp": "API1:2023 - Broken Object Level Authorization"
+        },
+        {
+          "id": "py-bola-query",
+          "vuln_type": "bola_idor",
+          "severity": "high",
+          "endpoint_path": "/api/invoices",
+          "parameter": "account_id",
+          "owasp": "API1:2023 - Broken Object Level Authorization"
+        },
+        {
+          "id": "py-cors-credentials",
+          "vuln_type": "security_misconfiguration",
+          "severity": "high",
+          "endpoint_path": "/api/account/export",
+          "parameter": "access-control-allow-origin",
+          "owasp": "A01:2021 - Broken Access Control"
+        },
+        {
+          "id": "py-exposed-env",
+          "vuln_type": "exposed_secret",
+          "severity": "critical",
+          "endpoint_path": "/.env",
+          "parameter": "/.env",
+          "owasp": "A05:2021 - Security Misconfiguration"
+        },
+        {
+          "id": "py-exposed-git-config",
+          "vuln_type": "exposed_secret",
+          "severity": "high",
+          "endpoint_path": "/.git/config",
+          "parameter": "/.git/config",
+          "owasp": "A05:2021 - Security Misconfiguration"
+        },
+        {
+          "id": "py-insecure-cookie",
+          "vuln_type": "security_misconfiguration",
+          "severity": "medium",
+          "endpoint_path": "/session/issue",
+          "parameter": "set-cookie",
+          "owasp": "A05:2021 - Security Misconfiguration"
+        }
+      ],
+      "negative_controls": [
+        {
+          "id": "py-nc-safe-products",
+          "endpoint_path": "/api/safe/products",
+          "control": "Parameterized SQLite query + strict headers"
+        },
+        {
+          "id": "py-nc-safe-echo",
+          "endpoint_path": "/safe/echo",
+          "control": "HTML entity escaping + CSP + X-Frame-Options"
+        },
+        {
+          "id": "py-nc-safe-orders",
+          "endpoint_path": "/api/safe/orders/{id}",
+          "control": "Auth-gated 401 object endpoint"
+        },
+        {
+          "id": "py-nc-safe-invoices",
+          "endpoint_path": "/api/safe/invoices",
+          "control": "Auth-gated 403 query endpoint"
+        },
+        {
+          "id": "py-nc-safe-session",
+          "endpoint_path": "/safe/session",
+          "control": "HttpOnly + Secure + SameSite=Lax cookie, strict CORS"
+        }
+      ]
+    },
+    "node-express": {
+      "planted_vulnerabilities": [
+        {
+          "id": "node-sqli-error",
+          "vuln_type": "sql_injection",
+          "severity": "high",
+          "endpoint_path": "/api/customers",
+          "parameter": "search",
+          "owasp": "A03:2021 - Injection"
+        },
+        {
+          "id": "node-sqli-boolean",
+          "vuln_type": "sql_injection",
+          "severity": "high",
+          "endpoint_path": "/api/v1/inventory",
+          "parameter": "tag",
+          "owasp": "A03:2021 - Injection"
+        },
+        {
+          "id": "node-xss-reflected",
+          "vuln_type": "reflected_xss",
+          "severity": "high",
+          "endpoint_path": "/web/profile",
+          "parameter": "name",
+          "owasp": "A03:2021 - Injection"
+        },
+        {
+          "id": "node-bola-path",
+          "vuln_type": "bola_idor",
+          "severity": "high",
+          "endpoint_path": "/api/v1/accounts/{id}",
+          "parameter": "id",
+          "owasp": "API1:2023 - Broken Object Level Authorization"
+        },
+        {
+          "id": "node-bola-query",
+          "vuln_type": "bola_idor",
+          "severity": "high",
+          "endpoint_path": "/api/v1/receipts",
+          "parameter": "order_id",
+          "owasp": "API1:2023 - Broken Object Level Authorization"
+        },
+        {
+          "id": "node-cors-credentials",
+          "vuln_type": "security_misconfiguration",
+          "severity": "high",
+          "endpoint_path": "/api/v1/me/tokens",
+          "parameter": "access-control-allow-origin",
+          "owasp": "A01:2021 - Broken Access Control"
+        },
+        {
+          "id": "node-exposed-env",
+          "vuln_type": "exposed_secret",
+          "severity": "critical",
+          "endpoint_path": "/.env",
+          "parameter": "/.env",
+          "owasp": "A05:2021 - Security Misconfiguration"
+        },
+        {
+          "id": "node-exposed-actuator",
+          "vuln_type": "debug_endpoint",
+          "severity": "high",
+          "endpoint_path": "/actuator/env",
+          "parameter": "/actuator/env",
+          "owasp": "API9:2023 - Improper Inventory Management"
+        },
+        {
+          "id": "node-directory-listing",
+          "vuln_type": "security_misconfiguration",
+          "severity": "medium",
+          "endpoint_path": "/files",
+          "parameter": "directory-listing",
+          "owasp": "A05:2021 - Security Misconfiguration"
+        }
+      ],
+      "negative_controls": [
+        {
+          "id": "node-nc-safe-customers",
+          "endpoint_path": "/api/v1/safe/customers",
+          "control": "Parameterized filter + strict headers"
+        },
+        {
+          "id": "node-nc-safe-greeting",
+          "endpoint_path": "/web/safe/greeting",
+          "control": "HTML entity escaping + CSP + X-Frame-Options"
+        },
+        {
+          "id": "node-nc-safe-accounts",
+          "endpoint_path": "/api/v1/safe/accounts/{id}",
+          "control": "Auth-gated 401 object endpoint"
+        },
+        {
+          "id": "node-nc-safe-receipts",
+          "endpoint_path": "/api/v1/safe/receipts",
+          "control": "Auth-gated 403 query endpoint"
+        },
+        {
+          "id": "node-nc-safe-cookie",
+          "endpoint_path": "/web/safe/cookie",
+          "control": "HttpOnly + Secure + SameSite=Strict cookie, strict CORS"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "mirsad-golden-node-express",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vulnerable and hardened negative-control Node/TS Express fixture for Mirsad Phase 1 Golden Suite",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "express": "5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "22.15.3",
+    "typescript": "5.8.3"
+  }
+}

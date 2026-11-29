@@ -33,6 +33,7 @@ from ..findings import (
     VulnType,
     build_finding,
 )
+from ..observations import ObservationCollector
 from ..recon import Endpoint
 from ..sanitizer import sanitize_url
 from .checks import (
@@ -129,6 +130,7 @@ class PlaybookEngine:
         auth_headers: dict[str, str] | None = None,
         max_parameters_per_endpoint: int = 6,
         request_origin: str = "https://mirsad.invalid",
+        observations: ObservationCollector | None = None,
     ) -> None:
         if not domain_id or not domain_id.strip():
             raise ValueError("domain_id is required for finding fingerprints")
@@ -141,6 +143,7 @@ class PlaybookEngine:
         self._auth_headers = dict(auth_headers or {})
         self._max_parameters = max(1, max_parameters_per_endpoint)
         self._request_origin = request_origin
+        self._observations = observations
         self._base_url = self._derive_base_url(client)
         self._requester = SafeRequester(
             client,
@@ -704,6 +707,8 @@ class PlaybookEngine:
 
         if counter is not None:
             counter.count += 1
+        if self._observations is not None:
+            self._observations.record(method, response)
         return response
 
     def _injection_parameters(self, endpoint: Endpoint) -> tuple[str, ...]:
@@ -1062,3 +1067,43 @@ def _media_type(value: str | None) -> str | None:
     if not value:
         return None
     return value.split(";", 1)[0].strip().lower()
+
+
+def apply_endpoint_scan_result(
+    coverage: CoverageTracker,
+    endpoint: Endpoint,
+    result: EndpointScanResult,
+) -> None:
+    """Record the outcome of scanning one endpoint onto ``coverage``."""
+
+    if result.outcome is CoverageOutcome.SCANNED:
+        coverage.mark_scanned(
+            method=endpoint.method,
+            path=endpoint.normalized_path,
+            status_code=result.status_code,
+            tests_run=result.tests_run,
+            findings=len(result.findings),
+        )
+    elif result.outcome is CoverageOutcome.CAPPED:
+        coverage.mark_capped(
+            method=endpoint.method,
+            path=endpoint.normalized_path,
+            source=endpoint.source,
+            reason=result.reason or SkipReason.REQUEST_BUDGET_EXHAUSTED,
+        )
+    elif result.outcome is CoverageOutcome.FAILED:
+        coverage.mark_failed(
+            method=endpoint.method,
+            path=endpoint.normalized_path,
+            source=endpoint.source,
+            reason=result.reason or SkipReason.REQUEST_ERROR,
+            status_code=result.status_code,
+        )
+    else:
+        coverage.mark_skipped(
+            method=endpoint.method,
+            path=endpoint.normalized_path,
+            source=endpoint.source,
+            reason=result.reason or SkipReason.NOT_APPLICABLE,
+            status_code=result.status_code,
+        )

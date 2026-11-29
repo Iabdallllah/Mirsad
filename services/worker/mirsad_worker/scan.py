@@ -23,10 +23,11 @@ from .budget import (
     default_endpoint_budget,
     default_recon_reserve,
 )
+from .calibration import calibrate_site_wide_findings
 from .coverage import CoverageOutcome, CoverageReceipt, CoverageTracker, SkipReason
 from .egress import EgressPolicy, GuardedClient
 from .findings import Finding, dedupe_findings
-from .playbooks import EndpointScanResult, PlaybookEngine
+from .playbooks import PlaybookEngine, apply_endpoint_scan_result
 from .recon import Endpoint, ReconCrawler
 
 Clock = Callable[[], float]
@@ -182,7 +183,7 @@ class DeterministicScanEngine:
 
             endpoint_result = await self._playbooks.scan_endpoint(endpoint)
             findings.extend(endpoint_result.findings)
-            self._apply_result(endpoint, endpoint_result)
+            apply_endpoint_scan_result(self._coverage, endpoint, endpoint_result)
             if endpoint_result.outcome is CoverageOutcome.CAPPED:
                 capped = True
 
@@ -192,7 +193,14 @@ class DeterministicScanEngine:
         scan_result = ScanResult(
             target=self._policy.target.domain,
             mode=self._policy.mode.value,
-            findings=dedupe_findings(findings),
+            findings=dedupe_findings(
+                list(
+                    calibrate_site_wide_findings(
+                        findings,
+                        domain_id=self._domain_id,
+                    )
+                )
+            ),
             coverage=receipt,
             endpoints=endpoints,
         )
@@ -207,39 +215,6 @@ class DeterministicScanEngine:
 
     async def __aexit__(self, *args: object) -> None:
         await self.aclose()
-
-    def _apply_result(self, endpoint: Endpoint, result: EndpointScanResult) -> None:
-        if result.outcome is CoverageOutcome.SCANNED:
-            self._coverage.mark_scanned(
-                method=endpoint.method,
-                path=endpoint.normalized_path,
-                status_code=result.status_code,
-                tests_run=result.tests_run,
-                findings=len(result.findings),
-            )
-        elif result.outcome is CoverageOutcome.CAPPED:
-            self._coverage.mark_capped(
-                method=endpoint.method,
-                path=endpoint.normalized_path,
-                source=endpoint.source,
-                reason=result.reason or SkipReason.REQUEST_BUDGET_EXHAUSTED,
-            )
-        elif result.outcome is CoverageOutcome.FAILED:
-            self._coverage.mark_failed(
-                method=endpoint.method,
-                path=endpoint.normalized_path,
-                source=endpoint.source,
-                reason=result.reason or SkipReason.REQUEST_ERROR,
-                status_code=result.status_code,
-            )
-        else:
-            self._coverage.mark_skipped(
-                method=endpoint.method,
-                path=endpoint.normalized_path,
-                source=endpoint.source,
-                reason=result.reason or SkipReason.NOT_APPLICABLE,
-                status_code=result.status_code,
-            )
 
     def _budget_reason(self) -> SkipReason:
         if self._budget.expired():
