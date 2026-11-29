@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 /** Load git-ignored local test env (never committed — AGENTS.md §4). */
@@ -29,11 +30,22 @@ function loadEnvFile(path: string): Record<string, string> {
 
 const localEnv = loadEnvFile(".env.test");
 
-// Make the local test env available to specs too (session minting), not just
-// the web server. Values are git-ignored placeholders for the local stack.
+// Make the local test env available to specs too (session minting + DB setup),
+// not just the web/API servers. Values are git-ignored placeholders for the local stack.
 for (const [key, value] of Object.entries(localEnv)) {
   if (value && !process.env[key]) process.env[key] = value;
 }
+
+const supabaseUrl =
+  process.env.NEXT_PUBLIC_SUPABASE_URL ??
+  localEnv.NEXT_PUBLIC_SUPABASE_URL ??
+  "http://127.0.0.1:54321";
+const databaseUrl =
+  process.env.DATABASE_URL ??
+  localEnv.DATABASE_URL ??
+  "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+const testEncryptionKey =
+  process.env.ENCRYPTION_KEY || randomBytes(32).toString("hex");
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -48,15 +60,33 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: {
-    command: "npm run dev --workspace apps/web -- --port 3000",
-    url: "http://127.0.0.1:3000/sign-in",
-    reuseExistingServer: true,
-    timeout: 120_000,
-    env: {
-      ...localEnv,
-      NEXT_PUBLIC_SUPABASE_URL:
-        process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321",
+  webServer: [
+    {
+      command:
+        "uv run --directory services/api --no-sync uvicorn app.main:app --host 127.0.0.1 --port 8000",
+      url: "http://127.0.0.1:8000/health",
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: {
+        APP_ENV: "development",
+        DATABASE_URL: databaseUrl,
+        SUPABASE_URL: supabaseUrl,
+        SUPABASE_JWKS_URL: `${supabaseUrl}/auth/v1/.well-known/jwks.json`,
+        ENCRYPTION_KEY: testEncryptionKey,
+      },
     },
-  },
+    {
+      command: "npm run dev --workspace apps/web -- --port 3000",
+      url: "http://127.0.0.1:3000/sign-in",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+      env: {
+        ...localEnv,
+        NEXT_PUBLIC_SUPABASE_URL: supabaseUrl,
+        NEXT_PUBLIC_API_BASE_URL:
+          process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1",
+        API_BASE_URL: "http://127.0.0.1:8000/api/v1",
+      },
+    },
+  ],
 });

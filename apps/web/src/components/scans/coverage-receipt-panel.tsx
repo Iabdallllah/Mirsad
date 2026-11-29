@@ -485,7 +485,7 @@ export function CoverageReceiptPanel({
         Need to inspect{" "}
         <Link
           href={`/issues?domain=${encodeURIComponent(domainId)}`}
-          className="text-accent underline-offset-4 hover:underline"
+          className="text-accent underline underline-offset-4 hover:opacity-90"
         >
           all issues for this domain
         </Link>

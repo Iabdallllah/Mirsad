@@ -29,7 +29,7 @@ type DashboardPageProps = {
 /**
  * Dashboard (design.md §6.3): the 10-second answer to "what is my security
  * state?". Renders honest empty states and real FastAPI scan/finding data —
- * never fabricated scores or "100% secure" claims.
+ * never fabricated scores or absolute safety claims.
  */
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   const { domain: domainFilter } = await searchParams;
@@ -285,7 +285,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
               .{" "}
               <Link
                 href="/dashboard"
-                className="text-accent underline-offset-4 hover:underline"
+                className="text-accent underline underline-offset-4 hover:opacity-90"
               >
                 Clear domain filter
               </Link>
@@ -313,7 +313,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
                 No vulnerabilities detected within tested scope.{" "}
                 <Link
                   href={`/pentests/${latestScan.id}`}
-                  className="text-accent underline-offset-4 hover:underline"
+                  className="text-accent underline underline-offset-4 hover:opacity-90"
                 >
                   Inspect Coverage Receipt
                 </Link>
@@ -364,13 +364,13 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
             <p className="mt-1 max-w-prose text-sm text-text-muted">
               Every completed scan ships with a Coverage Receipt that lists what was tested,
               skipped, capped, and failed. &ldquo;No findings&rdquo; means no
-              vulnerabilities were detected within tested scope — never that a system is
-              100% secure.
+              vulnerabilities were detected within tested scope — never a blanket guarantee
+              of safety.
             </p>
             <p className="mt-3 text-xs">
               <Link
                 href={`/pentests/${latestScan.id}`}
-                className="text-accent underline-offset-4 hover:underline"
+                className="text-accent underline underline-offset-4 hover:opacity-90"
               >
                 Open latest Coverage Receipt
               </Link>
