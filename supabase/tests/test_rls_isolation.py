@@ -20,6 +20,7 @@ WORKSPACE_TABLES = [
     "repo_connections",
     "scans",
     "findings",
+    "scan_findings",
     "patches",
     "reports",
     "notifications",

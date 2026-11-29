@@ -42,6 +42,13 @@ FindingStatusLiteral = Literal[
     "regression",
 ]
 AuthConfigTypeLiteral = Literal["cookie", "bearer"]
+DiffCategoryLiteral = Literal[
+    "new",
+    "persistent",
+    "verified_fixed",
+    "regression",
+    "not_observed",
+]
 
 
 class UserOut(BaseModel):
@@ -226,7 +233,70 @@ class ScanCreateOut(BaseModel):
     policy_mode: PolicyModeLiteral
     environment: EnvironmentLiteral
     trigger: ScanTriggerLiteral
+    parent_scan_id: str | None = None
     quota: ScanQuotaOut
+
+
+class ScanRetestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: ScanModeLiteral | None = None
+    policy_mode: PolicyModeLiteral | None = None
+    trigger: Literal["manual", "reverify"] | None = None
+    target_finding_id: str | None = None
+
+
+class ScanDiffBaselineOut(BaseModel):
+    id: str
+    status: ScanStatusLiteral
+    trigger: ScanTriggerLiteral
+    policy_mode: PolicyModeLiteral
+    created_at: datetime
+    finished_at: datetime | None = None
+
+
+class ScanDiffSummaryOut(BaseModel):
+    new_count: int
+    persistent_count: int
+    verified_fixed_count: int
+    regression_count: int
+    not_observed_count: int
+    confirmed_new_count: int
+    suspected_new_count: int
+
+
+class ScanDiffItemOut(BaseModel):
+    fingerprint: str
+    finding_id: str | None = None
+    category: DiffCategoryLiteral
+    vuln_type: str
+    severity: SeverityLiteral
+    confidence: ConfidenceLiteral
+    status: FindingStatusLiteral
+    title: str
+    endpoint_path: str | None = None
+    http_method: str | None = None
+    parameter: str | None = None
+    owasp_category: str | None = None
+    first_seen_scan_id: str | None = None
+    last_seen_scan_id: str | None = None
+    verified_at: datetime | None = None
+
+
+class ScanDiffOut(BaseModel):
+    scan_id: str
+    domain_id: str
+    scan_status: ScanStatusLiteral
+    comparison_ready: bool
+    has_baseline: bool
+    baseline_scan: ScanDiffBaselineOut | None = None
+    summary: ScanDiffSummaryOut
+    new: list[ScanDiffItemOut]
+    persistent: list[ScanDiffItemOut]
+    verified_fixed: list[ScanDiffItemOut]
+    regression: list[ScanDiffItemOut]
+    not_observed: list[ScanDiffItemOut]
+    honesty_note: str | None = None
 
 
 class ScanOut(BaseModel):

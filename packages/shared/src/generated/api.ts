@@ -179,6 +179,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scans/{scan_id}/retest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retest Scan */
+        post: operations["retest_scan_api_v1_scans__scan_id__retest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scans/{scan_id}": {
         parameters: {
             query?: never;
@@ -222,6 +239,23 @@ export interface paths {
         };
         /** List Scan Events */
         get: operations["list_scan_events_api_v1_scans__scan_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scans/{scan_id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Scan Diff */
+        get: operations["get_scan_diff_api_v1_scans__scan_id__diff_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -573,7 +607,128 @@ export interface components {
              * @enum {string}
              */
             trigger: "manual" | "push" | "deploy" | "schedule" | "reverify";
+            /** Parent Scan Id */
+            parent_scan_id?: string | null;
             quota: components["schemas"]["ScanQuotaOut"];
+        };
+        /** ScanDiffBaselineOut */
+        ScanDiffBaselineOut: {
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "partial" | "blocked" | "unreachable" | "failed" | "cancelled";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "manual" | "push" | "deploy" | "schedule" | "reverify";
+            /**
+             * Policy Mode
+             * @enum {string}
+             */
+            policy_mode: "safe" | "deep";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at?: string | null;
+        };
+        /** ScanDiffItemOut */
+        ScanDiffItemOut: {
+            /** Fingerprint */
+            fingerprint: string;
+            /** Finding Id */
+            finding_id?: string | null;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "new" | "persistent" | "verified_fixed" | "regression" | "not_observed";
+            /** Vuln Type */
+            vuln_type: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "critical" | "high" | "medium" | "low";
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "confirmed" | "suspected";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "patch_needs_review" | "pr_open" | "waiting_deploy" | "verifying" | "verified_fixed" | "still_vulnerable" | "false_positive" | "wont_fix" | "regression";
+            /** Title */
+            title: string;
+            /** Endpoint Path */
+            endpoint_path?: string | null;
+            /** Http Method */
+            http_method?: string | null;
+            /** Parameter */
+            parameter?: string | null;
+            /** Owasp Category */
+            owasp_category?: string | null;
+            /** First Seen Scan Id */
+            first_seen_scan_id?: string | null;
+            /** Last Seen Scan Id */
+            last_seen_scan_id?: string | null;
+            /** Verified At */
+            verified_at?: string | null;
+        };
+        /** ScanDiffOut */
+        ScanDiffOut: {
+            /** Scan Id */
+            scan_id: string;
+            /** Domain Id */
+            domain_id: string;
+            /**
+             * Scan Status
+             * @enum {string}
+             */
+            scan_status: "queued" | "running" | "completed" | "partial" | "blocked" | "unreachable" | "failed" | "cancelled";
+            /** Comparison Ready */
+            comparison_ready: boolean;
+            /** Has Baseline */
+            has_baseline: boolean;
+            baseline_scan?: components["schemas"]["ScanDiffBaselineOut"] | null;
+            summary: components["schemas"]["ScanDiffSummaryOut"];
+            /** New */
+            new: components["schemas"]["ScanDiffItemOut"][];
+            /** Persistent */
+            persistent: components["schemas"]["ScanDiffItemOut"][];
+            /** Verified Fixed */
+            verified_fixed: components["schemas"]["ScanDiffItemOut"][];
+            /** Regression */
+            regression: components["schemas"]["ScanDiffItemOut"][];
+            /** Not Observed */
+            not_observed: components["schemas"]["ScanDiffItemOut"][];
+            /** Honesty Note */
+            honesty_note?: string | null;
+        };
+        /** ScanDiffSummaryOut */
+        ScanDiffSummaryOut: {
+            /** New Count */
+            new_count: number;
+            /** Persistent Count */
+            persistent_count: number;
+            /** Verified Fixed Count */
+            verified_fixed_count: number;
+            /** Regression Count */
+            regression_count: number;
+            /** Not Observed Count */
+            not_observed_count: number;
+            /** Confirmed New Count */
+            confirmed_new_count: number;
+            /** Suspected New Count */
+            suspected_new_count: number;
         };
         /** ScanEventListOut */
         ScanEventListOut: {
@@ -692,6 +847,17 @@ export interface components {
              * Format: date-time
              */
             period_end: string;
+        };
+        /** ScanRetestIn */
+        ScanRetestIn: {
+            /** Mode */
+            mode?: ("black_box" | "grey_box") | null;
+            /** Policy Mode */
+            policy_mode?: ("safe" | "deep") | null;
+            /** Trigger */
+            trigger?: ("manual" | "reverify") | null;
+            /** Target Finding Id */
+            target_finding_id?: string | null;
         };
         /** UsageOut */
         UsageOut: {
@@ -1262,6 +1428,43 @@ export interface operations {
             };
         };
     };
+    retest_scan_api_v1_scans__scan_id__retest_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                scan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ScanRetestIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanCreateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_scan_api_v1_scans__scan_id__get: {
         parameters: {
             query?: never;
@@ -1345,6 +1548,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScanEventListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_scan_diff_api_v1_scans__scan_id__diff_get: {
+        parameters: {
+            query?: {
+                base_scan_id?: string | null;
+            };
+            header?: never;
+            path: {
+                scan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanDiffOut"];
                 };
             };
             /** @description Validation Error */
