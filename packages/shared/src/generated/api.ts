@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Workspace */
+        patch: operations["update_workspace_api_v1_workspace_patch"];
+        trace?: never;
+    };
     "/api/v1/domains": {
         parameters: {
             query?: never;
@@ -156,6 +173,24 @@ export interface paths {
         post?: never;
         /** Delete Domain Auth Config */
         delete: operations["delete_domain_auth_config_api_v1_domains__domain_id__auth_config_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/domains/{domain_id}/repo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link Domain Repo */
+        post: operations["link_domain_repo_api_v1_domains__domain_id__repo_post"];
+        /** Unlink Domain Repo */
+        delete: operations["unlink_domain_repo_api_v1_domains__domain_id__repo_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -333,6 +368,126 @@ export interface paths {
         patch: operations["update_finding_status_api_v1_findings__finding_id__patch"];
         trace?: never;
     };
+    "/api/v1/github/install-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Github Install Url */
+        get: operations["get_github_install_url_api_v1_github_install_url_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/github/installations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Github Installations */
+        get: operations["list_github_installations_api_v1_github_installations_get"];
+        put?: never;
+        /** Connect Github Installation */
+        post: operations["connect_github_installation_api_v1_github_installations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/github/installations/{installation_record_id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync Github Installation */
+        post: operations["sync_github_installation_api_v1_github_installations__installation_record_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/github/installations/{installation_record_id}/repos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Installation Repos */
+        get: operations["list_installation_repos_api_v1_github_installations__installation_record_id__repos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/github/installations/{installation_record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Disconnect Github Installation */
+        delete: operations["disconnect_github_installation_api_v1_github_installations__installation_record_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Workspace Repos */
+        get: operations["list_workspace_repos_api_v1_repos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Github Webhook */
+        post: operations["github_webhook_api_v1_webhooks_github_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -424,6 +579,7 @@ export interface components {
             /** Next Scan At */
             next_scan_at?: string | null;
             auth_config?: components["schemas"]["DomainAuthConfigSummaryOut"] | null;
+            repo_connection?: components["schemas"]["DomainRepoConnectionOut"] | null;
             /**
              * Created At
              * Format: date-time
@@ -434,6 +590,33 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** DomainRepoConnectionOut */
+        DomainRepoConnectionOut: {
+            /** Id */
+            id: string;
+            /** Installation Id */
+            installation_id: number;
+            /** Repo Id */
+            repo_id: number;
+            /** Repo Full Name */
+            repo_full_name: string;
+            /** Default Branch */
+            default_branch?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connected" | "disconnected";
+        };
+        /** DomainRepoLinkIn */
+        DomainRepoLinkIn: {
+            /** Repo Connection Id */
+            repo_connection_id?: string | null;
+            /** Installation Id */
+            installation_id?: number | null;
+            /** Repo Id */
+            repo_id?: number | null;
         };
         /** DomainUpdateIn */
         DomainUpdateIn: {
@@ -552,6 +735,101 @@ export interface components {
              */
             status: "open" | "false_positive" | "wont_fix";
         };
+        /** GitHubInstallUrlOut */
+        GitHubInstallUrlOut: {
+            /** Configured */
+            configured: boolean;
+            /** App Slug */
+            app_slug?: string | null;
+            /** Install Url */
+            install_url?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+        };
+        /** GitHubInstallationConnectIn */
+        GitHubInstallationConnectIn: {
+            /** Installation Id */
+            installation_id: number;
+            /** State */
+            state?: string | null;
+            /** Setup Action */
+            setup_action?: string | null;
+            /** Code */
+            code?: string | null;
+        };
+        /** GitHubInstallationListOut */
+        GitHubInstallationListOut: {
+            /** App Configured */
+            app_configured: boolean;
+            /** App Slug */
+            app_slug?: string | null;
+            /** Items */
+            items: components["schemas"]["GitHubInstallationOut"][];
+        };
+        /** GitHubInstallationOut */
+        GitHubInstallationOut: {
+            /** Id */
+            id: string;
+            /** Installation Id */
+            installation_id: number;
+            /** Account Id */
+            account_id?: number | null;
+            /** Account Login */
+            account_login: string;
+            /**
+             * Account Type
+             * @enum {string}
+             */
+            account_type: "User" | "Organization";
+            /**
+             * Repository Selection
+             * @enum {string}
+             */
+            repository_selection: "all" | "selected";
+            /** Permissions */
+            permissions: {
+                [key: string]: string;
+            };
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connected" | "suspended" | "disconnected";
+            /** Connected Repos Count */
+            connected_repos_count: number;
+            /** Repos */
+            repos: components["schemas"]["RepoConnectionOut"][];
+            /** Last Synced At */
+            last_synced_at?: string | null;
+            /** Suspended At */
+            suspended_at?: string | null;
+            /** Disconnected At */
+            disconnected_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** GitHubWebhookOut */
+        GitHubWebhookOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "processed" | "ignored" | "duplicate";
+            /** Delivery Id */
+            delivery_id: string;
+            /** Event */
+            event: string;
+            /** Outcome */
+            outcome: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -590,6 +868,48 @@ export interface components {
              * @default not_deployed
              */
             worker: string;
+        };
+        /** RepoConnectionListOut */
+        RepoConnectionListOut: {
+            /** Items */
+            items: components["schemas"]["RepoConnectionOut"][];
+        };
+        /** RepoConnectionOut */
+        RepoConnectionOut: {
+            /** Id */
+            id: string;
+            /** Github Installation Id */
+            github_installation_id?: string | null;
+            /** Installation Id */
+            installation_id: number;
+            /** Repo Id */
+            repo_id: number;
+            /** Repo Full Name */
+            repo_full_name: string;
+            /** Default Branch */
+            default_branch?: string | null;
+            /**
+             * Is Private
+             * @default false
+             */
+            is_private: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connected" | "disconnected";
+            /** Linked Domain Ids */
+            linked_domain_ids?: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** ScanCreateIn */
         ScanCreateIn: {
@@ -1007,6 +1327,11 @@ export interface components {
             /** Suspended At */
             suspended_at?: string | null;
         };
+        /** WorkspaceUpdateIn */
+        WorkspaceUpdateIn: {
+            /** Name */
+            name: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1072,6 +1397,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeOut"];
+                };
+            };
+        };
+    };
+    update_workspace_api_v1_workspace_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1361,6 +1719,70 @@ export interface operations {
         };
     };
     delete_domain_auth_config_api_v1_domains__domain_id__auth_config_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_domain_repo_api_v1_domains__domain_id__repo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DomainRepoLinkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unlink_domain_repo_api_v1_domains__domain_id__repo_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -1783,6 +2205,223 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FindingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_github_install_url_api_v1_github_install_url_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubInstallUrlOut"];
+                };
+            };
+        };
+    };
+    list_github_installations_api_v1_github_installations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubInstallationListOut"];
+                };
+            };
+        };
+    };
+    connect_github_installation_api_v1_github_installations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GitHubInstallationConnectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubInstallationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_github_installation_api_v1_github_installations__installation_record_id__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                installation_record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubInstallationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_installation_repos_api_v1_github_installations__installation_record_id__repos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                installation_record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoConnectionListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disconnect_github_installation_api_v1_github_installations__installation_record_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                installation_record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_workspace_repos_api_v1_repos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoConnectionListOut"];
+                };
+            };
+        };
+    };
+    github_webhook_api_v1_webhooks_github_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Hub-Signature-256"?: string | null;
+                "X-GitHub-Event"?: string | null;
+                "X-GitHub-Delivery"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubWebhookOut"];
                 };
             };
             /** @description Validation Error */

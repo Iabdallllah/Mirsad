@@ -122,11 +122,31 @@ def seed_workspace(conn: psycopg.Connection, tenant: Tenant) -> None:
         assert row is not None
         return str(row[0])
 
+    inst_num = int(uuid.uuid4().int % 10**9) + 1000
+    tenant.ids["github_installation"] = ins(
+        """insert into public.github_installations
+           (workspace_id, installation_id, account_id, account_login, account_type,
+            repository_selection, permissions, status, connected_by_user_id)
+           values (%s, %s, %s, %s, 'User', 'selected', '{"contents":"write"}'::jsonb, 'connected', %s)""",
+        (wid, inst_num, inst_num + 1, f"gh-{suffix}", uid),
+    )
+    tenant.ids["github_credential"] = ins(
+        """insert into public.github_installation_credentials
+           (workspace_id, github_installation_id, credential_type, encrypted_value)
+           values (%s, %s, 'webhook_secret', %s)""",
+        (wid, tenant.ids["github_installation"], f"v1:encrypted-{suffix}"),
+    )
     tenant.ids["repo"] = ins(
         """insert into public.repo_connections
-           (workspace_id, installation_id, repo_id, repo_full_name, default_branch)
-           values (%s, 1, %s, %s, 'main')""",
-        (wid, int(uuid.uuid4().int % 10**9), f"acme/{suffix}"),
+           (workspace_id, github_installation_id, installation_id, repo_id, repo_full_name, default_branch)
+           values (%s, %s, %s, %s, %s, 'main')""",
+        (
+            wid,
+            tenant.ids["github_installation"],
+            inst_num,
+            int(uuid.uuid4().int % 10**9),
+            f"acme/{suffix}",
+        ),
     )
     tenant.ids["domain"] = ins(
         """insert into public.domains (workspace_id, name, environment, verification_status)

@@ -189,13 +189,38 @@ async def _enqueue_domain_scan(
                 {"domain_id": domain_id, "environment": env},
             )
 
-        if mode == "grey_box" and domain["repo_connection_id"] is None:
-            raise ApiError(
-                422,
-                "REPO_NOT_CONNECTED",
-                "Connect a GitHub repository before starting a grey-box scan.",
-                {"domain_id": domain_id},
+        if mode == "grey_box":
+            if domain["repo_connection_id"] is None:
+                raise ApiError(
+                    422,
+                    "REPO_NOT_CONNECTED",
+                    "Connect a GitHub repository before starting a grey-box scan.",
+                    {"domain_id": domain_id},
+                )
+            repo_row = await conn.fetchrow(
+                """
+                select rc.status as repo_status, gi.status as installation_status
+                from public.repo_connections rc
+                left join public.github_installations gi on gi.id = rc.github_installation_id
+                where rc.id = $1::uuid and rc.workspace_id = $2::uuid
+                """,
+                domain["repo_connection_id"],
+                workspace.workspace_id,
             )
+            if (
+                repo_row is None
+                or repo_row["repo_status"] != "connected"
+                or (
+                    repo_row["installation_status"] is not None
+                    and repo_row["installation_status"] != "connected"
+                )
+            ):
+                raise ApiError(
+                    422,
+                    "REPO_NOT_CONNECTED",
+                    "Linked GitHub repository is disconnected or suspended.",
+                    {"domain_id": domain_id},
+                )
 
         if parsed_target_finding is not None:
             finding_ok = await conn.fetchval(

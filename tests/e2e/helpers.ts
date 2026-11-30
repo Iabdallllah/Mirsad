@@ -567,3 +567,77 @@ export async function seedDiffScenarioInTestDb(params: {
     return { domainId, scan1Id, scan2Id };
   });
 }
+
+export async function seedGitHubInstallationInTestDb(params: {
+  email: string;
+  accountLogin?: string;
+  repoFullName?: string;
+  defaultBranch?: string;
+}): Promise<{
+  installationRecordId: string;
+  installationId: number;
+  repoConnectionId: string;
+  accountLogin: string;
+  repoFullName: string;
+}> {
+  return withDb(async (client) => {
+    const userRes = await client.query<{ id: string }>(
+      "select id from auth.users where email = $1",
+      [params.email],
+    );
+    const userId = userRes.rows[0]?.id;
+    if (!userId) throw new Error(`User ${params.email} not found`);
+
+    const wsRes = await client.query<{ workspace_id: string }>(
+      "select workspace_id from public.workspace_members where user_id = $1::uuid limit 1",
+      [userId],
+    );
+    const workspaceId = wsRes.rows[0]?.workspace_id;
+    if (!workspaceId) throw new Error(`Workspace for ${params.email} not found`);
+
+    const installationId = Math.floor(100_000 + Math.random() * 8_000_000);
+    const repoId = Math.floor(100_000 + Math.random() * 8_000_000);
+    const accountLogin = params.accountLogin ?? `acme-e2e-${installationId.toString().slice(0, 4)}`;
+    const repoFullName = params.repoFullName ?? `${accountLogin}/web-app`;
+    const defaultBranch = params.defaultBranch ?? "main";
+
+    const instInsert = await client.query<{ id: string }>(
+      `
+      insert into public.github_installations (
+        workspace_id, installation_id, account_id, account_login, account_type,
+        repository_selection, permissions, events, status, connected_by_user_id,
+        last_synced_at
+      )
+      values (
+        $1::uuid, $2, $3, $4, 'Organization', 'selected',
+        '{"contents":"write","pull_requests":"write","metadata":"read"}'::jsonb,
+        '["push","pull_request","deployment_status","check_suite","installation"]'::jsonb,
+        'connected', $5::uuid, now()
+      )
+      returning id
+      `,
+      [workspaceId, installationId, installationId + 1, accountLogin, userId],
+    );
+    const installationRecordId = instInsert.rows[0].id;
+
+    const repoInsert = await client.query<{ id: string }>(
+      `
+      insert into public.repo_connections (
+        workspace_id, github_installation_id, installation_id, repo_id,
+        repo_full_name, default_branch, is_private, status
+      )
+      values ($1::uuid, $2::uuid, $3, $4, $5, $6, true, 'connected')
+      returning id
+      `,
+      [workspaceId, installationRecordId, installationId, repoId, repoFullName, defaultBranch],
+    );
+
+    return {
+      installationRecordId,
+      installationId,
+      repoConnectionId: repoInsert.rows[0].id,
+      accountLogin,
+      repoFullName,
+    };
+  });
+}

@@ -6,6 +6,7 @@ import type {
   DomainCreateIn,
   DomainListOut,
   DomainOut,
+  DomainRepoLinkIn,
   DomainUpdateIn,
   DomainVerifyIn,
   DomainVerifyOut,
@@ -13,10 +14,15 @@ import type {
   FindingOut,
   FindingUpdateIn,
   GetScanDiffQuery,
+  GitHubInstallationConnectIn,
+  GitHubInstallationListOut,
+  GitHubInstallationOut,
+  GitHubInstallUrlOut,
   ListDomainScansQuery,
   ListFindingsQuery,
   ListScanEventsQuery,
   MeOut,
+  RepoConnectionListOut,
   ScanCreateIn,
   ScanCreateOut,
   ScanDiffOut,
@@ -25,6 +31,8 @@ import type {
   ScanOut,
   ScanRetestIn,
   VerificationDetailOut,
+  WorkspaceOut,
+  WorkspaceUpdateIn,
 } from "./types";
 
 /**
@@ -167,6 +175,65 @@ export function createApiClient(options: CreateApiClientOptions = {}) {
   return {
     getMe(): Promise<MeOut> {
       return request<MeOut>("GET", "/me");
+    },
+
+    updateWorkspace(body: WorkspaceUpdateIn): Promise<WorkspaceOut> {
+      return request<WorkspaceOut>("PATCH", "/workspace", { body });
+    },
+
+    getGitHubInstallUrl(): Promise<GitHubInstallUrlOut> {
+      return request<GitHubInstallUrlOut>("GET", "/github/install-url");
+    },
+
+    listGitHubInstallations(): Promise<GitHubInstallationListOut> {
+      return request<GitHubInstallationListOut>("GET", "/github/installations");
+    },
+
+    connectGitHubInstallation(
+      body: GitHubInstallationConnectIn,
+    ): Promise<GitHubInstallationOut> {
+      return request<GitHubInstallationOut>("POST", "/github/installations", { body });
+    },
+
+    syncGitHubInstallation(
+      installationRecordId: string,
+    ): Promise<GitHubInstallationOut> {
+      return request<GitHubInstallationOut>(
+        "POST",
+        `/github/installations/${encodeURIComponent(installationRecordId)}/sync`,
+      );
+    },
+
+    listInstallationRepos(
+      installationRecordId: string,
+    ): Promise<RepoConnectionListOut> {
+      return request<RepoConnectionListOut>(
+        "GET",
+        `/github/installations/${encodeURIComponent(installationRecordId)}/repos`,
+      );
+    },
+
+    disconnectGitHubInstallation(installationRecordId: string): Promise<void> {
+      return request<void>(
+        "DELETE",
+        `/github/installations/${encodeURIComponent(installationRecordId)}`,
+      );
+    },
+
+    listRepos(): Promise<RepoConnectionListOut> {
+      return request<RepoConnectionListOut>("GET", "/repos");
+    },
+
+    linkDomainRepo(domainId: string, body: DomainRepoLinkIn): Promise<DomainOut> {
+      return request<DomainOut>(
+        "POST",
+        `/domains/${encodeURIComponent(domainId)}/repo`,
+        { body },
+      );
+    },
+
+    unlinkDomainRepo(domainId: string): Promise<void> {
+      return request<void>("DELETE", `/domains/${encodeURIComponent(domainId)}/repo`);
     },
 
     listDomains(): Promise<DomainListOut> {

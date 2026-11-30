@@ -222,4 +222,48 @@ describe("createApiClient", () => {
     expect(sarif.filename).toBe("mirsad-scan-2.sarif.json");
     expect(sarif.contentType).toBe("application/sarif+json");
   });
+
+  it("calls GitHub installation, workspace rename, and domain repo linking endpoints", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ configured: true, app_slug: "mirsad", install_url: "https://github.com/apps/mirsad/installations/new?state=abc" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ id: "dom-1", name: "app.example.com", repo_connection: { id: "rc-1", installation_id: 9, repo_id: 77, repo_full_name: "acme/app", status: "connected" } }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ id: "ws-1", name: "Acme Security", plan: "beta", role: "owner", suspended_at: null }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const api = createApiClient({ fetchFn: fetchMock });
+
+    const installUrl = await api.getGitHubInstallUrl();
+    expect(installUrl.configured).toBe(true);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/github/install-url");
+
+    const linked = await api.linkDomainRepo("dom-1", { repo_connection_id: "rc-1" });
+    expect(linked.repo_connection?.repo_full_name).toBe("acme/app");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/domains/dom-1/repo");
+    expect(fetchMock.mock.calls[1][1]?.method).toBe("POST");
+
+    await api.unlinkDomainRepo("dom-1");
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/v1/domains/dom-1/repo");
+    expect(fetchMock.mock.calls[2][1]?.method).toBe("DELETE");
+
+    const ws = await api.updateWorkspace({ name: "Acme Security" });
+    expect(ws.name).toBe("Acme Security");
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/v1/workspace");
+    expect(fetchMock.mock.calls[3][1]?.method).toBe("PATCH");
+  });
 });

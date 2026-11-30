@@ -21,7 +21,9 @@ import type {
   FindingConfidence,
   FindingSeverity,
   FindingStatus,
+  InstallationStatus,
   PolicyMode,
+  RepoStatus,
   ScanStatus,
   VerificationStatus,
 } from "@/lib/api/types";
@@ -291,6 +293,48 @@ export function FindingStatusPill({ status }: { status: FindingStatus }) {
     <span className={`${BADGE_BASE} ${meta.style}`}>
       <Icon aria-hidden="true" className="size-3.5" />
       {meta.label}
+    </span>
+  );
+}
+
+export function InstallationStatusBadge({ status }: { status: InstallationStatus }) {
+  if (status === "connected") {
+    return (
+      <span className={`${BADGE_BASE} border-success/40 bg-success/10 text-success`}>
+        <CheckCircle2 aria-hidden="true" className="size-3.5" />
+        Connected
+      </span>
+    );
+  }
+  if (status === "suspended") {
+    return (
+      <span className={`${BADGE_BASE} border-warning/40 bg-warning/10 text-warning`}>
+        <AlertTriangle aria-hidden="true" className="size-3.5" />
+        Suspended
+      </span>
+    );
+  }
+  return (
+    <span className={`${BADGE_BASE} border-border-strong bg-surface-2 text-text-muted`}>
+      <Ban aria-hidden="true" className="size-3.5" />
+      Disconnected
+    </span>
+  );
+}
+
+export function RepoConnectionBadge({ status }: { status: RepoStatus }) {
+  if (status === "connected") {
+    return (
+      <span className={`${BADGE_BASE} border-success/40 bg-success/10 text-success`}>
+        <CheckCircle2 aria-hidden="true" className="size-3.5" />
+        Connected
+      </span>
+    );
+  }
+  return (
+    <span className={`${BADGE_BASE} border-border-strong bg-surface-2 text-text-muted`}>
+      <Ban aria-hidden="true" className="size-3.5" />
+      Disconnected
     </span>
   );
 }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FlaskConical, Loader2, Lock, Radar, ShieldCheck } from "lucide-react";
 import { browserApiClient, isApiClientError } from "@/lib/api/client";
-import type { DomainOut, PolicyMode, UsageOut } from "@/lib/api/types";
+import type { DomainOut, PolicyMode, ScanMode, UsageOut } from "@/lib/api/types";
 import {
   checkScanPreconditions,
   defaultPolicyMode,
@@ -33,9 +33,11 @@ export function ScanLaunchPanel({
 }: ScanLaunchPanelProps) {
   const router = useRouter();
   const deepLocked = isDeepModeLocked(domain.environment);
+  const repoConnected = domain.repo_connection?.status === "connected";
   const [policyMode, setPolicyMode] = useState<PolicyMode>(() =>
     defaultPolicyMode(domain.environment),
   );
+  const [scanMode, setScanMode] = useState<ScanMode>("black_box");
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<{
     message: string;
@@ -55,6 +57,7 @@ export function ScanLaunchPanel({
   }
 
   const effectivePolicy: PolicyMode = deepLocked ? "safe" : policyMode;
+  const effectiveMode: ScanMode = repoConnected ? scanMode : "black_box";
   const gate = checkScanPreconditions(domain, usage);
 
   async function handleLaunch(event: React.FormEvent) {
@@ -63,7 +66,7 @@ export function ScanLaunchPanel({
 
     setLaunching(true);
     setError(null);
-    const signature = `${domain.id}:black_box:${effectivePolicy}`;
+    const signature = `${domain.id}:${effectiveMode}:${effectivePolicy}`;
     const idempotencyKey = getIdempotencyKey(signature);
 
     try {
@@ -71,7 +74,7 @@ export function ScanLaunchPanel({
         domain.id,
         {
           trigger: "manual",
-          mode: "black_box",
+          mode: effectiveMode,
           policy_mode: effectivePolicy,
         },
         { idempotencyKey },
@@ -196,11 +199,74 @@ export function ScanLaunchPanel({
         </div>
       </fieldset>
 
-      <div className="rounded-md border border-border bg-bg px-4 py-3 text-xs text-text-muted">
-        <span className="font-medium text-text">Scan mode:</span> Black Box (HTTP recon &
-        deterministic playbooks). Grey-box repository scanning arrives with GitHub App
-        integration.
-      </div>
+      {repoConnected && domain.repo_connection ? (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-medium text-text">Scan mode</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label
+              className={`flex cursor-pointer flex-col gap-1 rounded-lg border p-3.5 text-xs transition-colors ${
+                effectiveMode === "black_box"
+                  ? "border-info/70 bg-surface-2"
+                  : "border-border bg-bg hover:border-border-strong"
+              }`}
+            >
+              <span className="flex items-center gap-2 text-sm font-semibold text-text">
+                <input
+                  type="radio"
+                  name={`mode-${domain.id}`}
+                  value="black_box"
+                  checked={effectiveMode === "black_box"}
+                  onChange={() => setScanMode("black_box")}
+                  data-testid="scan-mode-black-box"
+                  className="accent-accent"
+                />
+                Black Box
+              </span>
+              <span className="text-text-muted">
+                External HTTP recon and deterministic playbooks without repository context.
+              </span>
+            </label>
+            <label
+              className={`flex cursor-pointer flex-col gap-1 rounded-lg border p-3.5 text-xs transition-colors ${
+                effectiveMode === "grey_box"
+                  ? "border-accent/70 bg-surface-2"
+                  : "border-border bg-bg hover:border-border-strong"
+              }`}
+            >
+              <span className="flex items-center gap-2 text-sm font-semibold text-text">
+                <input
+                  type="radio"
+                  name={`mode-${domain.id}`}
+                  value="grey_box"
+                  checked={effectiveMode === "grey_box"}
+                  onChange={() => setScanMode("grey_box")}
+                  data-testid="scan-mode-grey-box"
+                  className="accent-accent"
+                />
+                Grey Box
+              </span>
+              <span className="text-text-muted">
+                Linked repository:{" "}
+                <code className="font-mono text-text">
+                  {domain.repo_connection.repo_full_name}
+                </code>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+      ) : (
+        <div className="rounded-md border border-border bg-bg px-4 py-3 text-xs text-text-muted">
+          <span className="font-medium text-text">Scan mode:</span> Black Box (HTTP recon &
+          deterministic playbooks).{" "}
+          <Link
+            href={`/domains/${domain.id}?tab=repo`}
+            className="font-medium text-accent underline-offset-4 hover:underline"
+          >
+            Link a GitHub repository
+          </Link>{" "}
+          to enable Grey Box mode.
+        </div>
+      )}
 
       {error ? (
         <Alert variant="critical" title="Could not queue scan" role="alert">

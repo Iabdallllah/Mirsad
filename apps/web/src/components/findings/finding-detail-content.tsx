@@ -257,6 +257,19 @@ export function FindingDetailContent({
           value={finding.fingerprint}
           testId="finding-fingerprint"
         />
+
+        {!domain?.repo_connection || domain.repo_connection.status !== "connected" ? (
+          <div className="rounded-md border border-border bg-bg px-4 py-3 text-xs text-text-muted">
+            <span className="font-medium text-text">Automated PR patching:</span>{" "}
+            <Link
+              href={domain ? `/domains/${domain.id}?tab=repo` : "/settings?tab=github"}
+              className="font-medium text-accent underline-offset-4 hover:underline"
+            >
+              Connect GitHub to fix automatically
+            </Link>{" "}
+            once a verified repository is linked.
+          </div>
+        ) : null}
       </section>
 
       {/* Sanitized evidence */}

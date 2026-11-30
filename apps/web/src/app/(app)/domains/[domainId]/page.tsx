@@ -5,6 +5,7 @@ import { isApiClientError } from "@/lib/api/client";
 import type {
   DomainOut,
   FindingOut,
+  RepoConnectionOut,
   ScanOut,
   UsageOut,
   VerificationDetailOut,
@@ -29,6 +30,7 @@ const VALID_TABS = new Set([
   "scans",
   "issues",
   "auth-config",
+  "repo",
   "danger",
 ]);
 
@@ -46,23 +48,27 @@ export default async function DomainDetailPage({
   let verification: VerificationDetailOut | null = null;
   let scans: ScanOut[] = [];
   let findings: FindingOut[] = [];
+  let repos: RepoConnectionOut[] = [];
   let usage: UsageOut | null = null;
   let notFoundState = false;
   let loadError: { message: string; requestId?: string } | null = null;
 
   try {
-    const [domainRes, verificationRes, scansRes, findingsRes, meRes] = await Promise.all([
-      api.getDomain(domainId),
-      api.getDomainVerification(domainId),
-      api.listDomainScans(domainId, { limit: 25 }),
-      api.listFindings({ domain_id: domainId, limit: 25 }),
-      api.getMe(),
-    ]);
+    const [domainRes, verificationRes, scansRes, findingsRes, meRes, reposRes] =
+      await Promise.all([
+        api.getDomain(domainId),
+        api.getDomainVerification(domainId),
+        api.listDomainScans(domainId, { limit: 25 }),
+        api.listFindings({ domain_id: domainId, limit: 25 }),
+        api.getMe(),
+        api.listRepos().catch(() => ({ items: [] })),
+      ]);
     domain = domainRes;
     verification = verificationRes;
     scans = scansRes.items;
     findings = findingsRes.items;
     usage = meRes.usage;
+    repos = reposRes.items;
   } catch (err) {
     if (isApiClientError(err) && (err.status === 404 || err.status === 422)) {
       notFoundState = true;
@@ -104,7 +110,14 @@ export default async function DomainDetailPage({
 
   const initialTab =
     tab && VALID_TABS.has(tab)
-      ? (tab as "overview" | "verification" | "scans" | "issues" | "auth-config" | "danger")
+      ? (tab as
+          | "overview"
+          | "verification"
+          | "scans"
+          | "issues"
+          | "auth-config"
+          | "repo"
+          | "danger")
       : domain.verification_status !== "verified" || !domain.consent_recorded
         ? "verification"
         : "overview";
@@ -115,6 +128,7 @@ export default async function DomainDetailPage({
       initialVerification={verification}
       initialScans={scans}
       initialFindings={findings}
+      initialRepos={repos}
       usage={usage}
       initialTab={initialTab}
     />

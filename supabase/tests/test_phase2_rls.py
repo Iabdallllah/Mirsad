@@ -23,6 +23,8 @@ ALL_PUBLIC_TABLES = (
     "workspaces",
     "workspace_members",
     "profiles",
+    "github_installations",
+    "github_installation_credentials",
     "repo_connections",
     "domains",
     "domain_verifications",
