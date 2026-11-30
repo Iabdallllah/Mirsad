@@ -1051,11 +1051,12 @@ async def test_worker_patch_job_skip_locked_reclaim_and_canary_safe_persistence(
             ],
         }
 
+    worker_id = f"blue-worker-{uuid.uuid4().hex[:6]}"
     settings = WorkerSettings(database_url=DB_URL, _env_file=None)  # type: ignore[call-arg]
     consumer = WorkerConsumer(
         ScanQueueStore(db_pool),
         settings,
-        worker_id=f"blue-worker-{uuid.uuid4().hex[:6]}",
+        worker_id=worker_id,
         llm_router_factory=lambda _: LLMRouter(
             providers=[MockLLMProvider(default_response=responder)],
             budget=LLMBudget(max_tokens=10_000, max_calls=3),
@@ -1063,41 +1064,47 @@ async def test_worker_patch_job_skip_locked_reclaim_and_canary_safe_persistence(
         github_client_factory=lambda _: stub_gh,
     )
 
-    # First run_once reclaims the expired lease from dead-worker AND claims & executes it!
-    processed = await consumer.run_once()
-    assert processed is True
+    try:
+        # First run_once reclaims the expired lease from dead-worker AND claims & executes it!
+        processed = await consumer.run_once()
+        assert processed is True
 
-    async with db_pool.acquire() as conn:
-        job_row = await conn.fetchrow(
-            "select status, attempts from public.patch_jobs where id = $1::uuid",
-            job_id,
-        )
-        assert job_row is not None
-        assert job_row["status"] == "completed"
-        assert job_row["attempts"] == 2
+        async with db_pool.acquire() as conn:
+            job_row = await conn.fetchrow(
+                "select status, attempts from public.patch_jobs where id = $1::uuid",
+                job_id,
+            )
+            assert job_row is not None
+            assert job_row["status"] == "completed"
+            assert job_row["attempts"] == 2
 
-        patch_row = await conn.fetchrow(
-            """
-            select status::text, generation_status, is_draft, pr_number, pr_url,
-                   pr_title, diff_text, explanation, testing_instructions
-            from public.patches
-            where id = $1::uuid
-            """,
-            patch_id,
-        )
-        assert patch_row is not None
-        assert patch_row["status"] == "pr_open"
-        assert patch_row["generation_status"] == "completed"
-        assert patch_row["is_draft"] is True
-        assert patch_row["pr_number"] == 101
-        assert "WHERE q = %s" in (patch_row["diff_text"] or "")
+            patch_row = await conn.fetchrow(
+                """
+                select status::text, generation_status, is_draft, pr_number, pr_url,
+                       pr_title, diff_text, explanation, testing_instructions
+                from public.patches
+                where id = $1::uuid
+                """,
+                patch_id,
+            )
+            assert patch_row is not None
+            assert patch_row["status"] == "pr_open"
+            assert patch_row["generation_status"] == "completed"
+            assert patch_row["is_draft"] is True
+            assert patch_row["pr_number"] == 101
+            assert "WHERE q = %s" in (patch_row["diff_text"] or "")
 
-        finding_status = await conn.fetchval(
-            "select status::text from public.findings where id = $1::uuid",
-            finding_id,
-        )
-        assert finding_status == "pr_open"
+            finding_status = await conn.fetchval(
+                "select status::text from public.findings where id = $1::uuid",
+                finding_id,
+            )
+            assert finding_status == "pr_open"
 
-        serialized = json.dumps(dict(patch_row)) + "\n".join(stub_gh.pr_bodies)
-        for canary in DB_CANARIES.values():
-            assert canary not in serialized
+            serialized = json.dumps(dict(patch_row)) + "\n".join(stub_gh.pr_bodies)
+            for canary in DB_CANARIES.values():
+                assert canary not in serialized
+    finally:
+        async with db_pool.acquire() as conn:
+            await conn.execute(
+                "delete from public.worker_heartbeats where worker_id = $1", worker_id
+            )
