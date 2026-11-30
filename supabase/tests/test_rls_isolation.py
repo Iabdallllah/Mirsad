@@ -17,6 +17,7 @@ from conftest import Tenant, as_anon, as_service, as_user
 # Tables carrying workspace_id directly (plan.md §8.1 general rule).
 WORKSPACE_TABLES = [
     "domains",
+    "github_installations",
     "repo_connections",
     "scans",
     "findings",
