@@ -536,8 +536,6 @@ async def sync_github_installation(
     user_id: str = Depends(get_current_user_id),
 ) -> GitHubInstallationOut:
     parsed_id = parse_uuid(installation_record_id, field_name="installation_record_id")
-    github_client = resolve_github_client(request, required=True)
-    assert github_client is not None
     client_ip = extract_client_ip(request.client.host if request.client else None)
 
     pool = get_pool(request)
@@ -561,6 +559,9 @@ async def sync_github_installation(
                 "GitHub installation is disconnected. Reconnect it from GitHub first.",
             )
         inst_num = int(existing["installation_id"])
+
+    github_client = resolve_github_client(request, required=True)
+    assert github_client is not None
 
     inst = await github_client.get_installation(inst_num)
     repos = await github_client.list_installation_repositories(inst_num)
