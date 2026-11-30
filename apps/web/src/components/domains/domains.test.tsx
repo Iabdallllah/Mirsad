@@ -13,8 +13,9 @@ vi.mock("next/navigation", () => ({
 import { DomainAuthConfigForm } from "@/components/domains/domain-auth-config-form";
 import { DomainConsentCard } from "@/components/domains/domain-consent-panel";
 import { DomainOnboardingFlow } from "@/components/domains/domain-onboarding-flow";
+import { DomainRepoPanel } from "@/components/domains/domain-repo-panel";
 import { DomainVerificationPanel } from "@/components/domains/domain-verification-panel";
-import type { VerificationDetailOut } from "@/lib/api/types";
+import type { DomainOut, RepoConnectionOut, VerificationDetailOut } from "@/lib/api/types";
 
 const SAMPLE_VERIFICATION: VerificationDetailOut = {
   domain_id: "dom-1",
@@ -109,5 +110,85 @@ describe("Domain onboarding and configuration components", () => {
     expect(html).toContain("What Mirsad will and will not do");
     expect(html).toContain("Deep Mode is disabled.");
     expect(html).toContain("data-testid=\"domain-name-input\"");
+  });
+
+  it("renders DomainRepoPanel states for unverified, unlinked, and connected domains", () => {
+    const baseDomain: DomainOut = {
+      id: "dom-1",
+      name: "staging.example.com",
+      environment: "staging",
+      verification_status: "pending",
+      verified_at: null,
+      verification_method: null,
+      verification: null,
+      consent_required: true,
+      consent_recorded: false,
+      consent_version: null,
+      consent_at: null,
+      next_scan_at: null,
+      auth_config: { configured: false },
+      repo_connection: null,
+      created_at: "2026-11-29T10:00:00Z",
+      updated_at: "2026-11-29T10:00:00Z",
+    };
+
+    const repo: RepoConnectionOut = {
+      id: "rc-1",
+      github_installation_id: "gi-1",
+      installation_id: 9001,
+      repo_id: 5001,
+      repo_full_name: "acme/web",
+      default_branch: "main",
+      is_private: true,
+      status: "connected",
+      linked_domain_ids: [],
+      created_at: "2026-11-29T10:00:00Z",
+      updated_at: "2026-11-29T10:00:00Z",
+    };
+
+    const unverifiedHtml = renderToStaticMarkup(
+      <DomainRepoPanel domain={baseDomain} repos={[repo]} />,
+    );
+    expect(unverifiedHtml).toContain("Domain verification required");
+    expect(unverifiedHtml).toContain("disabled=\"\"");
+
+    const verifiedEmptyHtml = renderToStaticMarkup(
+      <DomainRepoPanel
+        domain={{ ...baseDomain, verification_status: "verified" }}
+        repos={[]}
+      />,
+    );
+    expect(verifiedEmptyHtml).toContain("data-testid=\"domain-repo-empty\"");
+    expect(verifiedEmptyHtml).toContain("/settings?tab=github");
+
+    const verifiedReadyHtml = renderToStaticMarkup(
+      <DomainRepoPanel
+        domain={{ ...baseDomain, verification_status: "verified" }}
+        repos={[repo]}
+      />,
+    );
+    expect(verifiedReadyHtml).toContain("data-testid=\"domain-repo-select\"");
+    expect(verifiedReadyHtml).toContain("acme/web");
+    expect(verifiedReadyHtml).toContain("data-testid=\"link-repo-submit\"");
+
+    const linkedHtml = renderToStaticMarkup(
+      <DomainRepoPanel
+        domain={{
+          ...baseDomain,
+          verification_status: "verified",
+          repo_connection: {
+            id: "rc-1",
+            installation_id: 9001,
+            repo_id: 5001,
+            repo_full_name: "acme/web",
+            default_branch: "main",
+            status: "connected",
+          },
+        }}
+        repos={[repo]}
+      />,
+    );
+    expect(linkedHtml).toContain("data-testid=\"linked-repo-card\"");
+    expect(linkedHtml).toContain("data-testid=\"unlink-repo-submit\"");
   });
 });

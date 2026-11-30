@@ -8,6 +8,7 @@ import { browserApiClient, isApiClientError } from "@/lib/api/client";
 import type {
   DomainOut,
   FindingOut,
+  RepoConnectionOut,
   ScanOut,
   UsageOut,
   VerificationDetailOut,
@@ -29,16 +30,25 @@ import {
   DomainConsentCard,
   DomainConsentModal,
 } from "@/components/domains/domain-consent-panel";
+import { DomainRepoPanel } from "@/components/domains/domain-repo-panel";
 import { DomainVerificationPanel } from "@/components/domains/domain-verification-panel";
 import { ScanLaunchPanel } from "@/components/scans/scan-launch-panel";
 
-type TabId = "overview" | "verification" | "scans" | "issues" | "auth-config" | "danger";
+type TabId =
+  | "overview"
+  | "verification"
+  | "scans"
+  | "issues"
+  | "auth-config"
+  | "repo"
+  | "danger";
 
 type DomainDetailViewProps = {
   initialDomain: DomainOut;
   initialVerification: VerificationDetailOut;
   initialScans: ScanOut[];
   initialFindings: FindingOut[];
+  initialRepos?: RepoConnectionOut[];
   usage: UsageOut | null;
   initialTab?: TabId;
   scanSection?: React.ReactNode;
@@ -49,6 +59,7 @@ export function DomainDetailView({
   initialVerification,
   initialScans,
   initialFindings,
+  initialRepos = [],
   usage,
   initialTab = "overview",
   scanSection,
@@ -66,6 +77,7 @@ export function DomainDetailView({
     { id: "scans", label: `Scans (${initialScans.length})` },
     { id: "issues", label: `Issues (${initialFindings.length})` },
     { id: "auth-config", label: "Auth config" },
+    { id: "repo", label: "Repo" },
     { id: "danger", label: "Danger zone" },
   ];
 
@@ -253,6 +265,23 @@ export function DomainDetailView({
                     : "Not configured"}
                 </strong>
               </p>
+              <p className="mt-2 text-xs text-text-muted">
+                GitHub repository:{" "}
+                <strong className="font-mono text-text">
+                  {domain.repo_connection
+                    ? `${domain.repo_connection.repo_full_name} (${domain.repo_connection.status})`
+                    : "Not linked (Black Box only)"}
+                </strong>
+              </p>
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => setTab("repo")}
+                  className="text-xs font-medium text-accent underline-offset-4 hover:underline"
+                >
+                  {domain.repo_connection ? "Manage repository link" : "Link GitHub repository"}
+                </button>
+              </div>
             </section>
           </div>
         </div>
@@ -394,6 +423,23 @@ export function DomainDetailView({
             initialSummary={domain.auth_config}
             onUpdated={(summary) => {
               setDomain((prev) => ({ ...prev, auth_config: summary }));
+              router.refresh();
+            }}
+          />
+        </div>
+      ) : null}
+
+      {tab === "repo" ? (
+        <div
+          role="tabpanel"
+          id="domain-panel-repo"
+          aria-labelledby="domain-tab-repo"
+        >
+          <DomainRepoPanel
+            domain={domain}
+            repos={initialRepos}
+            onUpdated={(updated) => {
+              setDomain(updated);
               router.refresh();
             }}
           />

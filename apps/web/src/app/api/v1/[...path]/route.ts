@@ -6,6 +6,7 @@ import {
   buildSafeProxyPath,
   getReportDownloadKind,
   isAllowedMethod,
+  isRouteMethodAllowed,
   isValidDownloadContentType,
   resolveLockedUpstreamUrl,
   sanitizeRequestId,
@@ -47,6 +48,9 @@ async function handleProxy(
   const safePath = buildSafeProxyPath(path);
   if (!safePath) {
     return errorResponse(400, "BAD_REQUEST", "Invalid API path.", requestId);
+  }
+  if (!isRouteMethodAllowed(safePath, request.method)) {
+    return errorResponse(405, "METHOD_NOT_ALLOWED", "Method not allowed for route.", requestId);
   }
 
   const supabase = await createClient();

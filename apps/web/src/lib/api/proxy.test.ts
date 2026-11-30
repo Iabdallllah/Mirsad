@@ -4,6 +4,7 @@ import {
   buildResponseHeaders,
   buildSafeProxyPath,
   getReportDownloadKind,
+  isRouteMethodAllowed,
   isValidDownloadContentType,
   resolveLockedUpstreamUrl,
   sanitizeContentDisposition,
@@ -32,20 +33,57 @@ describe("BFF proxy path and origin locks", () => {
       "scans/scan-123/report/sarif",
     );
     expect(buildSafeProxyPath(["findings", "find-123"])).toBe("findings/find-123");
+    expect(buildSafeProxyPath(["workspace"])).toBe("workspace");
+    expect(buildSafeProxyPath(["repos"])).toBe("repos");
+    expect(buildSafeProxyPath(["domains", "dom-123", "repo"])).toBe("domains/dom-123/repo");
+    expect(buildSafeProxyPath(["github", "install-url"])).toBe("github/install-url");
+    expect(buildSafeProxyPath(["github", "installations"])).toBe("github/installations");
+    expect(buildSafeProxyPath(["github", "installations", "inst-123"])).toBe(
+      "github/installations/inst-123",
+    );
+    expect(buildSafeProxyPath(["github", "installations", "inst-123", "sync"])).toBe(
+      "github/installations/inst-123/sync",
+    );
+    expect(buildSafeProxyPath(["github", "installations", "inst-123", "repos"])).toBe(
+      "github/installations/inst-123/repos",
+    );
   });
 
-  it("blocks path traversal, encoded dots, backslashes, and unallowlisted paths", () => {
+  it("blocks path traversal, webhooks/github isolation, and unallowlisted paths/methods", () => {
     expect(buildSafeProxyPath(["domains", "..", "me"])).toBeNull();
     expect(buildSafeProxyPath(["domains", "%2e%2e"])).toBeNull();
     expect(buildSafeProxyPath(["domains", "a\\b"])).toBeNull();
     expect(buildSafeProxyPath(["domains", "dom-1", "unknown"])).toBeNull();
+    expect(buildSafeProxyPath(["webhooks"])).toBeNull();
     expect(buildSafeProxyPath(["webhooks", "github"])).toBeNull();
+    expect(buildSafeProxyPath(["webhooks", "github", "replay"])).toBeNull();
+    expect(buildSafeProxyPath(["github"])).toBeNull();
+    expect(buildSafeProxyPath(["github", "installations", "inst-1", "token"])).toBeNull();
+    expect(buildSafeProxyPath(["github", "secrets"])).toBeNull();
     expect(buildSafeProxyPath(["ready"])).toBeNull();
     expect(buildSafeProxyPath(["domains", "dom-1", "verify", "extra"])).toBeNull();
     expect(buildSafeProxyPath(["scans", "scan-1", "report"])).toBeNull();
     expect(buildSafeProxyPath(["scans", "scan-1", "report", "html"])).toBeNull();
     expect(buildSafeProxyPath(["scans", "scan-1", "report", "pdf", "extra"])).toBeNull();
     expect(buildSafeProxyPath(["domains", "dom-1", "report", "pdf"])).toBeNull();
+
+    expect(isRouteMethodAllowed("github/install-url", "GET")).toBe(true);
+    expect(isRouteMethodAllowed("github/install-url", "POST")).toBe(false);
+    expect(isRouteMethodAllowed("github/installations", "GET")).toBe(true);
+    expect(isRouteMethodAllowed("github/installations", "POST")).toBe(true);
+    expect(isRouteMethodAllowed("github/installations", "DELETE")).toBe(false);
+    expect(isRouteMethodAllowed("github/installations/inst-1", "DELETE")).toBe(true);
+    expect(isRouteMethodAllowed("github/installations/inst-1", "GET")).toBe(false);
+    expect(isRouteMethodAllowed("github/installations/inst-1/sync", "POST")).toBe(true);
+    expect(isRouteMethodAllowed("github/installations/inst-1/sync", "GET")).toBe(false);
+    expect(isRouteMethodAllowed("repos", "GET")).toBe(true);
+    expect(isRouteMethodAllowed("repos", "POST")).toBe(false);
+    expect(isRouteMethodAllowed("domains/dom-1/repo", "POST")).toBe(true);
+    expect(isRouteMethodAllowed("domains/dom-1/repo", "DELETE")).toBe(true);
+    expect(isRouteMethodAllowed("domains/dom-1/repo", "GET")).toBe(false);
+    expect(isRouteMethodAllowed("workspace", "PATCH")).toBe(true);
+    expect(isRouteMethodAllowed("workspace", "GET")).toBe(false);
+    expect(isRouteMethodAllowed("webhooks/github", "POST")).toBe(false);
   });
 
   it("locks resolved upstream URLs to the configured FastAPI origin and base path", () => {

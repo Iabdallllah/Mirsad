@@ -61,6 +61,9 @@ export function DomainsListView({ domains }: DomainsListViewProps) {
                 Auth config
               </th>
               <th scope="col" className="px-4 py-3 font-medium">
+                Repository
+              </th>
+              <th scope="col" className="px-4 py-3 font-medium">
                 Next scan
               </th>
               <th scope="col" className="px-4 py-3 text-right font-medium">
@@ -101,6 +104,18 @@ export function DomainsListView({ domains }: DomainsListViewProps) {
                     </span>
                   ) : (
                     "None"
+                  )}
+                </td>
+                <td className="px-4 py-3.5 text-xs text-text-muted">
+                  {domain.repo_connection ? (
+                    <Link
+                      href={`/domains/${domain.id}?tab=repo`}
+                      className="font-mono text-text underline-offset-4 hover:text-accent hover:underline"
+                    >
+                      {domain.repo_connection.repo_full_name}
+                    </Link>
+                  ) : (
+                    "Scan-only"
                   )}
                 </td>
                 <td className="px-4 py-3.5 text-xs text-text-muted tabular-nums">
@@ -164,6 +179,14 @@ export function DomainsListView({ domains }: DomainsListViewProps) {
               {domain.auth_config?.configured
                 ? `Configured (${domain.auth_config.type === "cookie" ? "Cookie" : "Bearer"})`
                 : "Not configured"}
+            </p>
+            <p className="text-xs text-text-muted">
+              Repository:{" "}
+              <span className="font-mono text-text">
+                {domain.repo_connection
+                  ? domain.repo_connection.repo_full_name
+                  : "Scan-only (not linked)"}
+              </span>
             </p>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">

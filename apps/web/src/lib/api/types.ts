@@ -9,15 +9,27 @@ export type ApiSchemas = components["schemas"];
 export type MeOut = ApiSchemas["MeOut"];
 export type UserOut = ApiSchemas["UserOut"];
 export type WorkspaceOut = ApiSchemas["WorkspaceOut"];
+export type WorkspaceUpdateIn = ApiSchemas["WorkspaceUpdateIn"];
 export type UsageOut = ApiSchemas["UsageOut"];
 
 export type DomainOut = ApiSchemas["DomainOut"];
 export type DomainListOut = ApiSchemas["DomainListOut"];
 export type DomainCreateIn = ApiSchemas["DomainCreateIn"];
 export type DomainUpdateIn = ApiSchemas["DomainUpdateIn"];
+export type DomainRepoConnectionOut = ApiSchemas["DomainRepoConnectionOut"];
+export type DomainRepoLinkIn = ApiSchemas["DomainRepoLinkIn"];
 export type DomainEnvironment = DomainOut["environment"];
 export type VerificationStatus = DomainOut["verification_status"];
 export type VerificationMethod = NonNullable<DomainOut["verification_method"]>;
+
+export type GitHubInstallUrlOut = ApiSchemas["GitHubInstallUrlOut"];
+export type GitHubInstallationConnectIn = ApiSchemas["GitHubInstallationConnectIn"];
+export type GitHubInstallationOut = ApiSchemas["GitHubInstallationOut"];
+export type GitHubInstallationListOut = ApiSchemas["GitHubInstallationListOut"];
+export type RepoConnectionOut = ApiSchemas["RepoConnectionOut"];
+export type RepoConnectionListOut = ApiSchemas["RepoConnectionListOut"];
+export type InstallationStatus = GitHubInstallationOut["status"];
+export type RepoStatus = RepoConnectionOut["status"];
 
 export type VerificationChallengeOut = ApiSchemas["VerificationChallengeOut"];
 export type VerificationAttemptOut = ApiSchemas["VerificationAttemptOut"];

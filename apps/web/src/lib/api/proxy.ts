@@ -1,8 +1,9 @@
 /**
  * Security validation helpers for the Next.js /api/v1/[...path] BFF proxy.
  * Locks forwarding strictly to the configured FastAPI origin + allowlisted
- * /api/v1 resource routes, blocks path traversal / double-encoding, and
- * sanitizes forwarded request/response headers.
+ * /api/v1 resource routes & methods, blocks path traversal / double-encoding,
+ * keeps /webhooks/github isolated from the browser proxy, and sanitizes
+ * forwarded request/response headers.
  */
 
 const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
@@ -14,10 +15,12 @@ const DOMAIN_SUBRESOURCES = new Set([
   "verify",
   "consent",
   "auth-config",
+  "repo",
   "scans",
 ]);
 const SCAN_SUBRESOURCES = new Set(["cancel", "events", "diff", "retest"]);
 const SCAN_REPORT_FORMATS = new Set(["pdf", "sarif"]);
+const GITHUB_INST_SUBRESOURCES = new Set(["sync", "repos"]);
 
 export type ReportDownloadKind = "pdf" | "sarif";
 
@@ -26,8 +29,8 @@ export function isAllowedMethod(method: string): boolean {
 }
 
 /**
- * Validate decoded catch-all segments against exact Phase 2 /api/v1 routes.
- * Rejects dots (`.`, `..`), percent signs, slashes, colons, and unknown routes.
+ * Validate decoded catch-all segments against exact allowlisted /api/v1 routes.
+ * Rejects dots (`.`, `..`), percent signs, slashes, colons, `/webhooks/*`, and unknown routes.
  */
 export function buildSafeProxyPath(segments: readonly string[]): string | null {
   if (segments.length === 0 || segments.length > 4) return null;
@@ -40,6 +43,33 @@ export function buildSafeProxyPath(segments: readonly string[]): string | null {
   const [resource, id, subresource, fourth] = segments;
   if (resource === "me" && segments.length === 1) {
     return "me";
+  }
+  if (resource === "workspace" && segments.length === 1) {
+    return "workspace";
+  }
+  if (resource === "repos" && segments.length === 1) {
+    return "repos";
+  }
+  if (resource === "github") {
+    if (segments.length === 2 && id === "install-url") {
+      return "github/install-url";
+    }
+    if (segments.length === 2 && id === "installations") {
+      return "github/installations";
+    }
+    if (segments.length === 3 && id === "installations" && subresource) {
+      return `github/installations/${encodeURIComponent(subresource)}`;
+    }
+    if (
+      segments.length === 4 &&
+      id === "installations" &&
+      subresource &&
+      fourth &&
+      GITHUB_INST_SUBRESOURCES.has(fourth)
+    ) {
+      return `github/installations/${encodeURIComponent(subresource)}/${fourth}`;
+    }
+    return null;
   }
   if (resource === "domains") {
     if (segments.length === 1) return "domains";
@@ -72,6 +102,46 @@ export function buildSafeProxyPath(segments: readonly string[]): string | null {
   }
 
   return null;
+}
+
+/**
+ * Per-route HTTP method allowlist to block unexpected verb smuggling through the BFF.
+ */
+export function isRouteMethodAllowed(safeRelativePath: string, method: string): boolean {
+  const m = method.toUpperCase();
+  if (!ALLOWED_METHODS.has(m)) return false;
+
+  if (safeRelativePath === "me") return m === "GET";
+  if (safeRelativePath === "workspace") return m === "PATCH";
+  if (safeRelativePath === "repos") return m === "GET";
+  if (safeRelativePath === "github/install-url") return m === "GET";
+  if (safeRelativePath === "github/installations") return m === "GET" || m === "POST";
+  if (/^github\/installations\/[^/]+$/.test(safeRelativePath)) return m === "DELETE";
+  if (/^github\/installations\/[^/]+\/sync$/.test(safeRelativePath)) return m === "POST";
+  if (/^github\/installations\/[^/]+\/repos$/.test(safeRelativePath)) return m === "GET";
+
+  if (safeRelativePath === "domains") return m === "GET" || m === "POST";
+  if (/^domains\/[^/]+$/.test(safeRelativePath)) {
+    return m === "GET" || m === "PATCH" || m === "DELETE";
+  }
+  if (/^domains\/[^/]+\/verification$/.test(safeRelativePath)) return m === "GET";
+  if (/^domains\/[^/]+\/verify$/.test(safeRelativePath)) return m === "POST";
+  if (/^domains\/[^/]+\/consent$/.test(safeRelativePath)) return m === "POST";
+  if (/^domains\/[^/]+\/auth-config$/.test(safeRelativePath)) return m === "PUT" || m === "DELETE";
+  if (/^domains\/[^/]+\/repo$/.test(safeRelativePath)) return m === "POST" || m === "DELETE";
+  if (/^domains\/[^/]+\/scans$/.test(safeRelativePath)) return m === "GET" || m === "POST";
+
+  if (/^scans\/[^/]+$/.test(safeRelativePath)) return m === "GET";
+  if (/^scans\/[^/]+\/cancel$/.test(safeRelativePath)) return m === "POST";
+  if (/^scans\/[^/]+\/events$/.test(safeRelativePath)) return m === "GET";
+  if (/^scans\/[^/]+\/diff$/.test(safeRelativePath)) return m === "GET";
+  if (/^scans\/[^/]+\/retest$/.test(safeRelativePath)) return m === "POST";
+  if (/^scans\/[^/]+\/report\/(?:pdf|sarif)$/.test(safeRelativePath)) return m === "GET";
+
+  if (safeRelativePath === "findings") return m === "GET";
+  if (/^findings\/[^/]+$/.test(safeRelativePath)) return m === "GET" || m === "PATCH";
+
+  return false;
 }
 
 export function getReportDownloadKind(safeRelativePath: string): ReportDownloadKind | null {
