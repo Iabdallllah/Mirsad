@@ -206,15 +206,21 @@ def seed_workspace(conn: psycopg.Connection, tenant: Tenant) -> None:
     )
     tenant.ids["patch"] = ins(
         """insert into public.patches
-           (workspace_id, finding_id, scan_id, repo_connection_id, branch_name, status)
-           values (%s, %s, %s, %s, %s, 'pr_open')""",
+           (workspace_id, finding_id, scan_id, repo_connection_id, domain_id, branch_name, status, generation_status)
+           values (%s, %s, %s, %s, %s, %s, 'pr_open', 'completed')""",
         (
             wid,
             tenant.ids["finding"],
             tenant.ids["scan"],
             tenant.ids["repo"],
+            tenant.ids["domain"],
             f"mirsad/fix-{suffix}",
         ),
+    )
+    tenant.ids["patch_job"] = ins(
+        """insert into public.patch_jobs (patch_id, finding_id, workspace_id, status, heartbeat_at)
+           values (%s, %s, %s, 'completed', now())""",
+        (tenant.ids["patch"], tenant.ids["finding"], wid),
     )
     tenant.ids["report"] = ins(
         """insert into public.reports (workspace_id, domain_id, scan_id, storage_path, status)
