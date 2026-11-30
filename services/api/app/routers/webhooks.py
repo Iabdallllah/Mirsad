@@ -685,16 +685,30 @@ async def _handle_pull_request_event(
             workspace_id,
         )
         outcome = "pr_closed"
-    elif action in {"opened", "reopened", "synchronize", "ready_for_review"}:
+    elif action in {"opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft"}:
         if cur_status == "closed" and action != "reopened":
             return "ignored", workspace_id, "stale_event_ignored"
         next_status = "needs_rebase" if mergeable_state == "dirty" else "pr_open"
+        if action == "ready_for_review":
+            next_is_draft = False
+        elif action == "converted_to_draft":
+            next_is_draft = True
+        else:
+            next_is_draft = bool(pr.get("draft", True))
+        raw_html_url = pr.get("html_url") if isinstance(pr.get("html_url"), str) else None
+        safe_html_url = (
+            raw_html_url
+            if raw_html_url and raw_html_url.startswith("https://github.com/")
+            else None
+        )
         await conn.execute(
             """
             update public.patches
             set status = $3::public.patch_status,
                 commit_sha = coalesce($4, commit_sha),
                 pr_number = coalesce($5, pr_number),
+                is_draft = $6,
+                pr_url = coalesce($7, pr_url),
                 updated_at = now()
             where id = $1::uuid and workspace_id = $2::uuid
             """,
@@ -703,6 +717,8 @@ async def _handle_pull_request_event(
             next_status,
             head_sha,
             pr_number,
+            next_is_draft,
+            safe_html_url,
         )
         await conn.execute(
             """

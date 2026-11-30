@@ -37,6 +37,12 @@ class WorkerSettings(BaseSettings):
     worker_heartbeat_interval_sec: float = 30.0
     worker_shutdown_grace_sec: float = 30.0
 
+    github_app_id: str | None = None
+    github_app_private_key: str | None = None
+    github_api_base_url: str = "https://api.github.com"
+    patch_max_duration_sec: float = 120.0
+    patch_max_llm_calls: int = 5
+
     @property
     def effective_max_duration_sec(self) -> float:
         minutes = min(max(self.scan_max_duration_min, 1), _MAX_DURATION_MIN)

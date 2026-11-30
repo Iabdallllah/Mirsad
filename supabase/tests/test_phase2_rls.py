@@ -35,6 +35,7 @@ ALL_PUBLIC_TABLES = (
     "findings",
     "scan_findings",
     "patches",
+    "patch_jobs",
     "reports",
     "notifications",
     "device_tokens",

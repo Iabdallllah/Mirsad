@@ -68,6 +68,14 @@ export type FindingSeverity = FindingOut["severity"];
 export type FindingConfidence = FindingOut["confidence"];
 export type FindingStatus = FindingOut["status"];
 
+export type PatchFindingSummaryOut = ApiSchemas["PatchFindingSummaryOut"];
+export type PatchOut = ApiSchemas["PatchOut"];
+export type PatchListOut = ApiSchemas["PatchListOut"];
+export type PatchGenerateIn = ApiSchemas["PatchGenerateIn"];
+export type PatchGenerateOut = ApiSchemas["PatchGenerateOut"];
+export type PatchStatus = PatchOut["status"];
+export type PatchGenerationStatus = PatchOut["generation_status"];
+
 export type ListDomainScansQuery = NonNullable<
   operations["list_domain_scans_api_v1_domains__domain_id__scans_get"]["parameters"]["query"]
 >;
@@ -79,4 +87,7 @@ export type GetScanDiffQuery = NonNullable<
 >;
 export type ListFindingsQuery = NonNullable<
   operations["list_findings_api_v1_findings_get"]["parameters"]["query"]
+>;
+export type ListPatchesQuery = NonNullable<
+  operations["list_patches_api_v1_patches_get"]["parameters"]["query"]
 >;

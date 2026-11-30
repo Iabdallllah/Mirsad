@@ -18,7 +18,7 @@ from app.config import get_settings
 from app.db import lifespan_pool
 from app.errors import register_error_handlers
 from app.logging import configure_api_logging
-from app.routers import domains, findings, github, health, me, scans, webhooks
+from app.routers import domains, findings, github, health, me, patches, scans, webhooks
 
 
 def create_app() -> FastAPI:
@@ -58,6 +58,7 @@ def create_app() -> FastAPI:
     app.include_router(domains.router)
     app.include_router(scans.router)
     app.include_router(findings.router)
+    app.include_router(patches.router)
     app.include_router(github.router)
     app.include_router(webhooks.router)
     return app

@@ -27,6 +27,7 @@ from mirsad_worker.egress import (
     TargetEnvironment,
     VerifiedTarget,
 )
+from mirsad_worker.github_app import CreatedPullRequest, RepoFileContent
 from mirsad_worker.llm import LLMBudget, LLMRequest, LLMRouter, MockLLMProvider
 from mirsad_worker.logging import JsonSanitizingFormatter
 from mirsad_worker.persistence import LeaseLostError, persist_scan_result
@@ -817,6 +818,291 @@ async def test_worker_graceful_shutdown_stops_cleanly(db_pool: asyncpg.Pool) -> 
                 "select status from public.worker_heartbeats where worker_id = $1", worker_id
             )
             assert status == "stopping"
+    finally:
+        async with db_pool.acquire() as conn:
+            await conn.execute(
+                "delete from public.worker_heartbeats where worker_id = $1", worker_id
+            )
+
+
+async def test_worker_patch_job_skip_locked_reclaim_and_canary_safe_persistence(
+    db_pool: asyncpg.Pool,
+) -> None:
+    user_id = str(uuid.uuid4())
+    username = f"blue-{uuid.uuid4().hex[:8]}"
+    inst_num = int(uuid.uuid4().int % 10**8) + 20000
+    repo_num = int(uuid.uuid4().int % 10**8) + 50000
+
+    async with db_pool.acquire() as conn:
+        await conn.execute(
+            """
+            insert into auth.users (
+              id, instance_id, aud, role, email,
+              raw_app_meta_data, raw_user_meta_data,
+              email_confirmed_at, created_at, updated_at
+            ) values (
+              $1::uuid, '00000000-0000-0000-0000-000000000000',
+              'authenticated', 'authenticated', $2,
+              '{"provider": "github"}'::jsonb, $3::jsonb, now(), now(), now()
+            )
+            """,
+            user_id,
+            f"{username}@users.noreply.github.com",
+            json.dumps({"user_name": username}),
+        )
+        workspace_id = str(
+            await conn.fetchval(
+                "select id from public.workspaces where owner_user_id = $1::uuid", user_id
+            )
+        )
+        inst_uuid = str(
+            await conn.fetchval(
+                """
+                insert into public.github_installations (
+                  workspace_id, installation_id, account_login, account_type, status
+                )
+                values ($1::uuid, $2, $3, 'User', 'connected')
+                returning id
+                """,
+                workspace_id,
+                inst_num,
+                username,
+            )
+        )
+        repo_conn_id = str(
+            await conn.fetchval(
+                """
+                insert into public.repo_connections (
+                  workspace_id, github_installation_id, installation_id,
+                  repo_id, repo_full_name, default_branch, status
+                )
+                values ($1::uuid, $2::uuid, $3, $4, $5, 'main', 'connected')
+                returning id
+                """,
+                workspace_id,
+                inst_uuid,
+                inst_num,
+                repo_num,
+                f"{username}/app",
+            )
+        )
+        domain_id = str(
+            await conn.fetchval(
+                """
+                insert into public.domains (
+                  workspace_id, name, environment, verification_status, verified_at,
+                  verification_method, consent_version, consent_at, repo_connection_id
+                )
+                values (
+                  $1::uuid, $2, 'staging', 'verified', now(), 'dns_txt',
+                  '2026-11-v1', now(), $3::uuid
+                )
+                returning id
+                """,
+                workspace_id,
+                f"blue-{uuid.uuid4().hex[:8]}.example.com",
+                repo_conn_id,
+            )
+        )
+        _TRACKED_DOMAINS.setdefault(id(db_pool), []).append(domain_id)
+        finding_id = str(
+            await conn.fetchval(
+                """
+                insert into public.findings (
+                  workspace_id, domain_id, fingerprint, vuln_type, severity, confidence,
+                  endpoint_path, http_method, parameter, title, description, evidence
+                )
+                values (
+                  $1::uuid, $2::uuid, $3, 'sql_injection', 'critical', 'confirmed',
+                  '/items', 'GET', 'q', 'SQLi in /items',
+                  $4, $5::jsonb
+                )
+                returning id
+                """,
+                workspace_id,
+                domain_id,
+                f"fp-blue-{uuid.uuid4().hex[:8]}",
+                f"Leaked hint {DB_CANARIES['api_key']}",
+                json.dumps({"request_url": f"https://example.com?token={DB_CANARIES['jwt']}"}),
+            )
+        )
+        patch_id = str(
+            await conn.fetchval(
+                """
+                insert into public.patches (
+                  workspace_id, finding_id, domain_id, repo_connection_id,
+                  branch_name, status, generation_status, is_draft, user_note
+                )
+                values (
+                  $1::uuid, $2::uuid, $3::uuid, $4::uuid,
+                  $5, 'draft', 'queued', true, $6
+                )
+                returning id
+                """,
+                workspace_id,
+                finding_id,
+                domain_id,
+                repo_conn_id,
+                f"mirsad/fix-{uuid.uuid4().hex[:8]}",
+                f"Please preserve response format {DB_CANARIES['auth_bearer']}",
+            )
+        )
+        job_id = str(
+            await conn.fetchval(
+                """
+                insert into public.patch_jobs (
+                  patch_id, finding_id, workspace_id, status, lease_expires_at, worker_id, attempts
+                )
+                values (
+                  $1::uuid, $2::uuid, $3::uuid, 'leased',
+                  now() - interval '10 seconds', 'dead-worker', 1
+                )
+                returning id
+                """,
+                patch_id,
+                finding_id,
+                workspace_id,
+            )
+        )
+
+    class _StubGitHub:
+        def __init__(self) -> None:
+            self.pr_bodies: list[str] = []
+
+        async def fetch_repo_tree(
+            self, installation_id: int, repo_full_name: str, ref: str
+        ) -> list[str]:
+            return ["app/items.py"]
+
+        async def fetch_file(
+            self, installation_id: int, repo_full_name: str, path: str, ref: str
+        ) -> RepoFileContent:
+            return RepoFileContent(
+                path="app/items.py",
+                sha="blob-orig",
+                text=(
+                    "def search(cur, q: str):\n"
+                    '    return cur.execute(f"SELECT * FROM items WHERE q = \'{q}\'")\n'
+                ),
+            )
+
+        async def get_branch_sha(
+            self, installation_id: int, repo_full_name: str, branch: str
+        ) -> str:
+            return "base-sha-db"
+
+        async def create_branch(
+            self, installation_id: int, repo_full_name: str, branch_name: str, base_sha: str
+        ) -> None:
+            return None
+
+        async def update_file(
+            self,
+            installation_id: int,
+            repo_full_name: str,
+            *,
+            path: str,
+            content: str,
+            branch_name: str,
+            message: str,
+            file_sha: str | None,
+        ) -> str:
+            return "head-sha-db"
+
+        async def create_draft_pr(
+            self,
+            installation_id: int,
+            repo_full_name: str,
+            *,
+            title: str,
+            body: str,
+            head: str,
+            base: str,
+        ) -> CreatedPullRequest:
+            self.pr_bodies.append(f"{title}\n{body}")
+            return CreatedPullRequest(
+                pr_number=101,
+                pr_url=f"https://github.com/{repo_full_name}/pull/101",
+                is_draft=True,
+                head_branch=head,
+                head_sha="head-sha-db",
+            )
+
+    stub_gh = _StubGitHub()
+
+    def responder(_: LLMRequest) -> dict[str, object]:
+        return {
+            "pr_title": f"Fix SQLi {DB_CANARIES['api_key']}",
+            "commit_message": "Parameterize search query",
+            "explanation": (
+                f"Uses parameterized SQL instead of formatting. Cookie: {DB_CANARIES['cookie']}"
+            ),
+            "testing_instructions": "Run search pytest suite.",
+            "edits": [
+                {
+                    "path": "app/items.py",
+                    "unified_diff": (
+                        "@@ -1,2 +1,2 @@\n"
+                        " def search(cur, q: str):\n"
+                        '-    return cur.execute(f"SELECT * FROM items WHERE q = \'{q}\'")\n'
+                        '+    return cur.execute("SELECT * FROM items WHERE q = %s", (q,))\n'
+                    ),
+                }
+            ],
+        }
+
+    worker_id = f"blue-worker-{uuid.uuid4().hex[:6]}"
+    settings = WorkerSettings(database_url=DB_URL, _env_file=None)  # type: ignore[call-arg]
+    consumer = WorkerConsumer(
+        ScanQueueStore(db_pool),
+        settings,
+        worker_id=worker_id,
+        llm_router_factory=lambda _: LLMRouter(
+            providers=[MockLLMProvider(default_response=responder)],
+            budget=LLMBudget(max_tokens=10_000, max_calls=3),
+        ),
+        github_client_factory=lambda _: stub_gh,
+    )
+
+    try:
+        # First run_once reclaims the expired lease from dead-worker AND claims & executes it!
+        processed = await consumer.run_once()
+        assert processed is True
+
+        async with db_pool.acquire() as conn:
+            job_row = await conn.fetchrow(
+                "select status, attempts from public.patch_jobs where id = $1::uuid",
+                job_id,
+            )
+            assert job_row is not None
+            assert job_row["status"] == "completed"
+            assert job_row["attempts"] == 2
+
+            patch_row = await conn.fetchrow(
+                """
+                select status::text, generation_status, is_draft, pr_number, pr_url,
+                       pr_title, diff_text, explanation, testing_instructions
+                from public.patches
+                where id = $1::uuid
+                """,
+                patch_id,
+            )
+            assert patch_row is not None
+            assert patch_row["status"] == "pr_open"
+            assert patch_row["generation_status"] == "completed"
+            assert patch_row["is_draft"] is True
+            assert patch_row["pr_number"] == 101
+            assert "WHERE q = %s" in (patch_row["diff_text"] or "")
+
+            finding_status = await conn.fetchval(
+                "select status::text from public.findings where id = $1::uuid",
+                finding_id,
+            )
+            assert finding_status == "pr_open"
+
+            serialized = json.dumps(dict(patch_row)) + "\n".join(stub_gh.pr_bodies)
+            for canary in DB_CANARIES.values():
+                assert canary not in serialized
     finally:
         async with db_pool.acquire() as conn:
             await conn.execute(

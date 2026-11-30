@@ -20,8 +20,13 @@ import type {
   GitHubInstallUrlOut,
   ListDomainScansQuery,
   ListFindingsQuery,
+  ListPatchesQuery,
   ListScanEventsQuery,
   MeOut,
+  PatchGenerateIn,
+  PatchGenerateOut,
+  PatchListOut,
+  PatchOut,
   RepoConnectionListOut,
   ScanCreateIn,
   ScanCreateOut,
@@ -434,6 +439,61 @@ export function createApiClient(options: CreateApiClientOptions = {}) {
       return request<FindingOut>("PATCH", `/findings/${encodeURIComponent(findingId)}`, {
         body,
       });
+    },
+
+    listPatches(query?: ListPatchesQuery): Promise<PatchListOut> {
+      return request<PatchListOut>("GET", "/patches", { query });
+    },
+
+    getPatch(patchId: string): Promise<PatchOut> {
+      return request<PatchOut>("GET", `/patches/${encodeURIComponent(patchId)}`);
+    },
+
+    generateFindingFix(
+      findingId: string,
+      body?: PatchGenerateIn,
+      opts?: { idempotencyKey?: string },
+    ): Promise<PatchGenerateOut> {
+      const headers: Record<string, string> = {};
+      if (opts?.idempotencyKey) {
+        headers["Idempotency-Key"] = opts.idempotencyKey;
+      }
+      return request<PatchGenerateOut>(
+        "POST",
+        `/findings/${encodeURIComponent(findingId)}/fix`,
+        { body: body ?? {}, headers },
+      );
+    },
+
+    regenerateFindingFix(
+      findingId: string,
+      body?: PatchGenerateIn,
+      opts?: { idempotencyKey?: string },
+    ): Promise<PatchGenerateOut> {
+      const headers: Record<string, string> = {};
+      if (opts?.idempotencyKey) {
+        headers["Idempotency-Key"] = opts.idempotencyKey;
+      }
+      return request<PatchGenerateOut>(
+        "POST",
+        `/findings/${encodeURIComponent(findingId)}/regenerate-fix`,
+        { body: body ?? {}, headers },
+      );
+    },
+
+    reverifyFinding(
+      findingId: string,
+      opts?: { idempotencyKey?: string },
+    ): Promise<ScanCreateOut> {
+      const headers: Record<string, string> = {};
+      if (opts?.idempotencyKey) {
+        headers["Idempotency-Key"] = opts.idempotencyKey;
+      }
+      return request<ScanCreateOut>(
+        "POST",
+        `/findings/${encodeURIComponent(findingId)}/reverify`,
+        { headers },
+      );
     },
   };
 }

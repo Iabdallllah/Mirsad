@@ -641,3 +641,152 @@ export async function seedGitHubInstallationInTestDb(params: {
     };
   });
 }
+
+export async function seedBlueAgentScenarioInTestDb(params: {
+  email: string;
+}): Promise<{
+  domainId: string;
+  repoFullName: string;
+  findingGenerateId: string;
+  findingPrId: string;
+  patchId: string;
+}> {
+  const gh = await seedGitHubInstallationInTestDb({ email: params.email });
+  return withDb(async (client) => {
+    const userRes = await client.query<{ id: string }>(
+      "select id from auth.users where email = $1",
+      [params.email],
+    );
+    const userId = userRes.rows[0]?.id;
+    if (!userId) throw new Error(`User ${params.email} not found`);
+
+    const wsRes = await client.query<{ workspace_id: string }>(
+      "select workspace_id from public.workspace_members where user_id = $1::uuid limit 1",
+      [userId],
+    );
+    const workspaceId = wsRes.rows[0]?.workspace_id;
+    if (!workspaceId) throw new Error(`Workspace for ${params.email} not found`);
+
+    const suffix = Math.random().toString(36).slice(2, 8);
+    const domRes = await client.query<{ id: string }>(
+      `
+      insert into public.domains (
+        workspace_id, name, environment, verification_status, verified_at,
+        verification_method, consent_version, consent_at, repo_connection_id
+      )
+      values (
+        $1::uuid, $2, 'staging', 'verified', now(),
+        'dns_txt', '2026-11-v1', now(), $3::uuid
+      )
+      returning id
+      `,
+      [workspaceId, `blue-e2e-${suffix}.example.com`, gh.repoConnectionId],
+    );
+    const domainId = domRes.rows[0].id;
+
+    const scanRes = await client.query<{ id: string }>(
+      `
+      insert into public.scans (
+        workspace_id, domain_id, repo_connection_id, mode, policy_mode,
+        environment, trigger, status, finished_at
+      )
+      values ($1::uuid, $2::uuid, $3::uuid, 'grey_box', 'deep', 'staging', 'manual', 'completed', now())
+      returning id
+      `,
+      [workspaceId, domainId, gh.repoConnectionId],
+    );
+    const scanId = scanRes.rows[0].id;
+
+    const genFindingRes = await client.query<{ id: string }>(
+      `
+      insert into public.findings (
+        workspace_id, domain_id, first_seen_scan_id, last_seen_scan_id,
+        fingerprint, vuln_type, severity, confidence, status,
+        endpoint_path, http_method, parameter, title, description, owasp_category, evidence
+      )
+      values (
+        $1::uuid, $2::uuid, $3::uuid, $3::uuid,
+        $4, 'sql_injection', 'critical', 'confirmed', 'open',
+        '/api/products', 'GET', 'q', 'SQL injection in /api/products',
+        'SQL query string interpolation confirmed by timing and error probes.',
+        'A03:2021 - Injection',
+        '{"kind":"sql_injection","request_url":"https://blue-e2e.example.com/api/products?q=1"}'::jsonb
+      )
+      returning id
+      `,
+      [workspaceId, domainId, scanId, `fp-gen-${suffix}`],
+    );
+    const findingGenerateId = genFindingRes.rows[0].id;
+
+    const prFindingRes = await client.query<{ id: string }>(
+      `
+      insert into public.findings (
+        workspace_id, domain_id, first_seen_scan_id, last_seen_scan_id,
+        fingerprint, vuln_type, severity, confidence, status,
+        endpoint_path, http_method, parameter, title, description, owasp_category, evidence
+      )
+      values (
+        $1::uuid, $2::uuid, $3::uuid, $3::uuid,
+        $4, 'reflected_xss', 'high', 'confirmed', 'pr_open',
+        '/search', 'GET', 'query', 'Reflected XSS in /search',
+        'Unescaped HTML response for query parameter.',
+        'A03:2021 - Injection',
+        '{"kind":"reflected_xss","request_url":"https://blue-e2e.example.com/search?query=test"}'::jsonb
+      )
+      returning id
+      `,
+      [workspaceId, domainId, scanId, `fp-pr-${suffix}`],
+    );
+    const findingPrId = prFindingRes.rows[0].id;
+
+    const patchRes = await client.query<{ id: string }>(
+      `
+      insert into public.patches (
+        workspace_id, finding_id, domain_id, scan_id, repo_connection_id,
+        branch_name, base_branch, base_sha, head_sha, commit_sha,
+        pr_number, pr_url, pr_title, status, generation_status, is_draft, ci_status,
+        diff_text, files_changed, explanation, testing_instructions,
+        llm_provider, llm_model, llm_tokens, llm_calls
+      )
+      values (
+        $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
+        $6, 'main', 'base001', 'head002', 'head002',
+        73, $7, '[Mirsad Fix] Escape HTML output in /search',
+        'pr_open', 'completed', true, 'pending',
+        $8, '["app/search.py"]'::jsonb,
+        'Wraps user query input with html.escape(..., quote=True).',
+        'Run pytest against /search with script payloads.',
+        'mock', 'mock/deterministic', 380, 1
+      )
+      returning id
+      `,
+      [
+        workspaceId,
+        findingPrId,
+        domainId,
+        scanId,
+        gh.repoConnectionId,
+        `mirsad/fix-${suffix}-reflected-xss`,
+        `https://github.com/${gh.repoFullName}/pull/73`,
+        "diff --git a/app/search.py b/app/search.py\n--- a/app/search.py\n+++ b/app/search.py\n@@ -1,2 +1,2 @@\n-return HTMLResponse(f'<p>{query}</p>')\n+return HTMLResponse(f'<p>{html.escape(query, quote=True)}</p>')",
+      ],
+    );
+    const patchId = patchRes.rows[0].id;
+
+    await client.query(
+      `
+      insert into public.patch_jobs (patch_id, finding_id, workspace_id, status, attempts, finished_at)
+      values ($1::uuid, $2::uuid, $3::uuid, 'completed', 1, now())
+      `,
+      [patchId, findingPrId, workspaceId],
+    );
+
+    return {
+      domainId,
+      repoFullName: gh.repoFullName,
+      findingGenerateId,
+      findingPrId,
+      patchId,
+    };
+  });
+}

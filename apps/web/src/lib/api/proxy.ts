@@ -21,6 +21,7 @@ const DOMAIN_SUBRESOURCES = new Set([
 const SCAN_SUBRESOURCES = new Set(["cancel", "events", "diff", "retest"]);
 const SCAN_REPORT_FORMATS = new Set(["pdf", "sarif"]);
 const GITHUB_INST_SUBRESOURCES = new Set(["sync", "repos"]);
+const FINDING_ACTIONS = new Set(["fix", "regenerate-fix", "reverify"]);
 
 export type ReportDownloadKind = "pdf" | "sarif";
 
@@ -98,6 +99,14 @@ export function buildSafeProxyPath(segments: readonly string[]): string | null {
   if (resource === "findings") {
     if (segments.length === 1) return "findings";
     if (segments.length === 2 && id) return `findings/${encodeURIComponent(id)}`;
+    if (segments.length === 3 && id && subresource && FINDING_ACTIONS.has(subresource)) {
+      return `findings/${encodeURIComponent(id)}/${subresource}`;
+    }
+    return null;
+  }
+  if (resource === "patches") {
+    if (segments.length === 1) return "patches";
+    if (segments.length === 2 && id) return `patches/${encodeURIComponent(id)}`;
     return null;
   }
 
@@ -140,6 +149,12 @@ export function isRouteMethodAllowed(safeRelativePath: string, method: string): 
 
   if (safeRelativePath === "findings") return m === "GET";
   if (/^findings\/[^/]+$/.test(safeRelativePath)) return m === "GET" || m === "PATCH";
+  if (/^findings\/[^/]+\/(?:fix|regenerate-fix|reverify)$/.test(safeRelativePath)) {
+    return m === "POST";
+  }
+
+  if (safeRelativePath === "patches") return m === "GET";
+  if (/^patches\/[^/]+$/.test(safeRelativePath)) return m === "GET";
 
   return false;
 }

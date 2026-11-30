@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+from .blue import (
+    BLUE_PHASE_SEQUENCE,
+    BlueAgent,
+    BlueAgentResult,
+    BluePatchProposal,
+    PatchTargetContext,
+)
 from .red import (
     PHASE_SEQUENCE,
     PhaseCheckpoint,
@@ -13,7 +20,12 @@ from .red import (
 )
 
 __all__ = [
+    "BLUE_PHASE_SEQUENCE",
+    "BlueAgent",
+    "BlueAgentResult",
+    "BluePatchProposal",
     "PHASE_SEQUENCE",
+    "PatchTargetContext",
     "PhaseCheckpoint",
     "RedAgent",
     "RedAgentResult",

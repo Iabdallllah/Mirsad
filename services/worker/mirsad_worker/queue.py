@@ -9,6 +9,7 @@ from typing import cast
 
 import asyncpg
 
+from .agents.blue import PatchTargetContext
 from .sanitizer import sanitize_data, sanitize_text
 
 
@@ -16,6 +17,16 @@ from .sanitizer import sanitize_data, sanitize_text
 class ClaimedJob:
     job_id: str
     scan_id: str
+    workspace_id: str
+    attempts: int
+    max_attempts: int
+
+
+@dataclass(frozen=True)
+class ClaimedPatchJob:
+    job_id: str
+    patch_id: str
+    finding_id: str
     workspace_id: str
     attempts: int
     max_attempts: int
@@ -560,3 +571,362 @@ class ScanQueueStore:
     @property
     def pool(self) -> asyncpg.Pool:
         return self._pool
+
+    async def reclaim_stale_patch_jobs(self) -> tuple[int, int]:
+        """Requeue or permanently fail expired ``leased`` patch jobs."""
+
+        requeued = 0
+        failed = 0
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                stale_rows = await conn.fetch(
+                    """
+                    select id, patch_id, workspace_id, attempts, max_attempts
+                    from public.patch_jobs
+                    where status = 'leased'
+                      and lease_expires_at is not null
+                      and lease_expires_at < now()
+                    for update skip locked
+                    """
+                )
+                for row in stale_rows:
+                    job_id = str(row["id"])
+                    patch_id = str(row["patch_id"])
+                    workspace_id = str(row["workspace_id"])
+                    attempts = int(row["attempts"])
+                    max_attempts = int(row["max_attempts"])
+
+                    patch_gen = await conn.fetchval(
+                        """
+                        select generation_status from public.patches
+                        where id = $1::uuid and workspace_id = $2::uuid
+                        """,
+                        patch_id,
+                        workspace_id,
+                    )
+                    if patch_gen == "cancelled":
+                        await conn.execute(
+                            """
+                            update public.patch_jobs
+                            set status = 'cancelled', finished_at = now(), updated_at = now()
+                            where id = $1::uuid
+                            """,
+                            job_id,
+                        )
+                        continue
+
+                    if attempts >= max_attempts:
+                        await conn.execute(
+                            """
+                            update public.patch_jobs
+                            set status = 'failed',
+                                finished_at = now(),
+                                last_error = 'worker_lease_expired',
+                                updated_at = now()
+                            where id = $1::uuid
+                            """,
+                            job_id,
+                        )
+                        await conn.execute(
+                            """
+                            update public.patches
+                            set generation_status = 'failed',
+                                error_code = 'worker_lease_expired',
+                                error_message = $3,
+                                updated_at = now()
+                            where id = $1::uuid and workspace_id = $2::uuid
+                            """,
+                            patch_id,
+                            workspace_id,
+                            "Patch job exceeded retry budget after worker lease expiry.",
+                        )
+                        failed += 1
+                    else:
+                        await conn.execute(
+                            """
+                            update public.patch_jobs
+                            set status = 'queued',
+                                worker_id = null,
+                                lease_expires_at = null,
+                                last_error = 'reclaimed_expired_lease',
+                                updated_at = now()
+                            where id = $1::uuid
+                            """,
+                            job_id,
+                        )
+                        await conn.execute(
+                            """
+                            update public.patches
+                            set generation_status = 'queued', updated_at = now()
+                            where id = $1::uuid
+                              and workspace_id = $2::uuid
+                              and generation_status in ('running', 'queued')
+                            """,
+                            patch_id,
+                            workspace_id,
+                        )
+                        requeued += 1
+        return requeued, failed
+
+    async def claim_next_patch_job(
+        self,
+        *,
+        worker_id: str,
+        lease_timeout_sec: int,
+    ) -> ClaimedPatchJob | None:
+        """Atomically claim the highest-priority queued patch job using SKIP LOCKED."""
+
+        timeout = max(lease_timeout_sec, 10)
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """
+                    with next_job as (
+                      select j.id
+                      from public.patch_jobs j
+                      join public.patches p on p.id = j.patch_id
+                      where j.status = 'queued'
+                        and p.generation_status in ('queued', 'running')
+                      order by j.priority desc, j.created_at asc
+                      for update of j skip locked
+                      limit 1
+                    )
+                    update public.patch_jobs j
+                    set status = 'leased',
+                        worker_id = $1,
+                        attempts = j.attempts + 1,
+                        lease_expires_at = now() + ($2::int * interval '1 second'),
+                        heartbeat_at = now(),
+                        updated_at = now()
+                    from next_job
+                    where j.id = next_job.id
+                    returning
+                      j.id, j.patch_id, j.finding_id, j.workspace_id,
+                      j.attempts, j.max_attempts
+                    """,
+                    worker_id,
+                    timeout,
+                )
+                if row is None:
+                    return None
+                patch_id = str(row["patch_id"])
+                workspace_id = str(row["workspace_id"])
+                await conn.execute(
+                    """
+                    update public.patches
+                    set generation_status = 'running',
+                        error_code = null,
+                        error_message = null,
+                        updated_at = now()
+                    where id = $1::uuid
+                      and workspace_id = $2::uuid
+                      and generation_status = 'queued'
+                    """,
+                    patch_id,
+                    workspace_id,
+                )
+                return ClaimedPatchJob(
+                    job_id=str(row["id"]),
+                    patch_id=patch_id,
+                    finding_id=str(row["finding_id"]),
+                    workspace_id=workspace_id,
+                    attempts=int(row["attempts"]),
+                    max_attempts=int(row["max_attempts"]),
+                )
+
+    async def renew_patch_lease(
+        self,
+        job: ClaimedPatchJob,
+        *,
+        worker_id: str,
+        lease_timeout_sec: int,
+    ) -> tuple[bool, bool]:
+        timeout = max(lease_timeout_sec, 10)
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                gen_status = await conn.fetchval(
+                    """
+                    select generation_status from public.patches
+                    where id = $1::uuid and workspace_id = $2::uuid
+                    """,
+                    job.patch_id,
+                    job.workspace_id,
+                )
+                if gen_status == "cancelled":
+                    await conn.execute(
+                        """
+                        update public.patch_jobs
+                        set status = 'cancelled', finished_at = now(), updated_at = now()
+                        where id = $1::uuid and worker_id = $2 and status = 'leased'
+                        """,
+                        job.job_id,
+                        worker_id,
+                    )
+                    return False, True
+
+                renewed = await conn.fetchval(
+                    """
+                    update public.patch_jobs
+                    set lease_expires_at = now() + ($4::int * interval '1 second'),
+                        heartbeat_at = now(),
+                        updated_at = now()
+                    where id = $1::uuid
+                      and workspace_id = $2::uuid
+                      and status = 'leased'
+                      and worker_id = $3
+                      and attempts = $5
+                    returning id
+                    """,
+                    job.job_id,
+                    job.workspace_id,
+                    worker_id,
+                    timeout,
+                    job.attempts,
+                )
+                return renewed is not None, False
+
+    async def load_patch_context(self, job: ClaimedPatchJob) -> PatchTargetContext | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                select
+                  p.id as patch_id,
+                  p.workspace_id,
+                  p.finding_id,
+                  p.user_note,
+                  d.id as domain_id,
+                  d.name as domain_name,
+                  d.verification_status as domain_verification_status,
+                  rc.id as repo_connection_id,
+                  rc.installation_id as repo_installation_id,
+                  rc.repo_full_name,
+                  rc.status as repo_status,
+                  coalesce(p.base_branch, rc.default_branch, 'main') as default_branch,
+                  coalesce(gi.status, 'disconnected') as installation_status,
+                  f.vuln_type,
+                  f.severity::text as severity,
+                  f.confidence::text as confidence,
+                  f.title,
+                  f.description,
+                  f.impact,
+                  f.owasp_category,
+                  f.endpoint_path,
+                  f.http_method,
+                  f.parameter,
+                  f.evidence
+                from public.patches p
+                join public.findings f on f.id = p.finding_id
+                join public.domains d on d.id = coalesce(p.domain_id, f.domain_id)
+                left join public.repo_connections rc
+                  on rc.id = coalesce(p.repo_connection_id, d.repo_connection_id)
+                left join public.github_installations gi on gi.id = rc.github_installation_id
+                where p.id = $1::uuid and p.workspace_id = $2::uuid
+                """,
+                job.patch_id,
+                job.workspace_id,
+            )
+            if (
+                row is None
+                or row["repo_connection_id"] is None
+                or row["repo_installation_id"] is None
+            ):
+                return None
+
+            raw_evidence = row["evidence"]
+            evidence: dict[str, object] | None
+            if isinstance(raw_evidence, str):
+                decoded = json.loads(raw_evidence)
+                evidence = decoded if isinstance(decoded, dict) else None
+            elif isinstance(raw_evidence, dict):
+                evidence = dict(raw_evidence)
+            else:
+                evidence = None
+
+            return PatchTargetContext(
+                patch_id=str(row["patch_id"]),
+                workspace_id=str(row["workspace_id"]),
+                finding_id=str(row["finding_id"]),
+                domain_id=str(row["domain_id"]),
+                domain_name=str(row["domain_name"]),
+                domain_verification_status=str(row["domain_verification_status"]),
+                repo_connection_id=str(row["repo_connection_id"]),
+                installation_id=int(row["repo_installation_id"]),
+                installation_status=str(row["installation_status"]),
+                repo_full_name=str(row["repo_full_name"]),
+                repo_status=str(row["repo_status"]),
+                default_branch=str(row["default_branch"] or "main"),
+                vuln_type=str(row["vuln_type"]),
+                severity=str(row["severity"]),
+                confidence=str(row["confidence"]),
+                title=str(row["title"]),
+                description=cast(str | None, row["description"]),
+                impact=cast(str | None, row["impact"]),
+                owasp_category=cast(str | None, row["owasp_category"]),
+                endpoint_path=cast(str | None, row["endpoint_path"]),
+                http_method=cast(str | None, row["http_method"]),
+                parameter=cast(str | None, row["parameter"]),
+                evidence=evidence,
+                user_note=cast(str | None, row["user_note"]),
+            )
+
+    async def mark_patch_failed(
+        self,
+        job: ClaimedPatchJob,
+        *,
+        worker_id: str,
+        error_code: str,
+        message: str,
+    ) -> None:
+        safe_msg = sanitize_text(message)[:500]
+        safe_code = sanitize_text(error_code)[:128]
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                updated = await conn.fetchval(
+                    """
+                    update public.patch_jobs
+                    set status = 'failed',
+                        finished_at = now(),
+                        last_error = $5,
+                        updated_at = now()
+                    where id = $1::uuid
+                      and workspace_id = $2::uuid
+                      and status = 'leased'
+                      and worker_id = $3
+                      and attempts = $4
+                    returning id
+                    """,
+                    job.job_id,
+                    job.workspace_id,
+                    worker_id,
+                    job.attempts,
+                    safe_code,
+                )
+                if updated is None:
+                    return
+                await conn.execute(
+                    """
+                    update public.patches
+                    set generation_status = 'failed',
+                        error_code = $3,
+                        error_message = $4,
+                        updated_at = now()
+                    where id = $1::uuid
+                      and workspace_id = $2::uuid
+                      and generation_status <> 'cancelled'
+                    """,
+                    job.patch_id,
+                    job.workspace_id,
+                    safe_code,
+                    safe_msg,
+                )
+                await conn.execute(
+                    """
+                    insert into public.audit_logs (
+                      workspace_id, action, resource_type, resource_id, metadata
+                    )
+                    values ($1::uuid, 'patch.failed', 'patch', $2::uuid, $3::jsonb)
+                    """,
+                    job.workspace_id,
+                    job.patch_id,
+                    json.dumps({"error_code": safe_code, "finding_id": job.finding_id}),
+                )
