@@ -33,7 +33,20 @@ describe("BFF proxy path and origin locks", () => {
       "scans/scan-123/report/sarif",
     );
     expect(buildSafeProxyPath(["findings", "find-123"])).toBe("findings/find-123");
+    expect(buildSafeProxyPath(["findings", "find-123", "fix"])).toBe(
+      "findings/find-123/fix",
+    );
+    expect(buildSafeProxyPath(["findings", "find-123", "regenerate-fix"])).toBe(
+      "findings/find-123/regenerate-fix",
+    );
+    expect(buildSafeProxyPath(["findings", "find-123", "reverify"])).toBe(
+      "findings/find-123/reverify",
+    );
+    expect(buildSafeProxyPath(["patches"])).toBe("patches");
+    expect(buildSafeProxyPath(["patches", "patch-123"])).toBe("patches/patch-123");
     expect(buildSafeProxyPath(["workspace"])).toBe("workspace");
+    expect(buildSafeProxyPath(["patches", "p-1", "merge"])).toBeNull();
+    expect(buildSafeProxyPath(["findings", "f-1", "delete"])).toBeNull();
     expect(buildSafeProxyPath(["repos"])).toBe("repos");
     expect(buildSafeProxyPath(["domains", "dom-123", "repo"])).toBe("domains/dom-123/repo");
     expect(buildSafeProxyPath(["github", "install-url"])).toBe("github/install-url");
@@ -84,6 +97,15 @@ describe("BFF proxy path and origin locks", () => {
     expect(isRouteMethodAllowed("workspace", "PATCH")).toBe(true);
     expect(isRouteMethodAllowed("workspace", "GET")).toBe(false);
     expect(isRouteMethodAllowed("webhooks/github", "POST")).toBe(false);
+    expect(isRouteMethodAllowed("patches", "GET")).toBe(true);
+    expect(isRouteMethodAllowed("patches", "POST")).toBe(false);
+    expect(isRouteMethodAllowed("patches/patch-1", "GET")).toBe(true);
+    expect(isRouteMethodAllowed("patches/patch-1", "DELETE")).toBe(false);
+    expect(isRouteMethodAllowed("findings/find-1/fix", "POST")).toBe(true);
+    expect(isRouteMethodAllowed("findings/find-1/fix", "GET")).toBe(false);
+    expect(isRouteMethodAllowed("findings/find-1/regenerate-fix", "POST")).toBe(true);
+    expect(isRouteMethodAllowed("findings/find-1/reverify", "POST")).toBe(true);
+    expect(isRouteMethodAllowed("findings/find-1/reverify", "GET")).toBe(false);
   });
 
   it("locks resolved upstream URLs to the configured FastAPI origin and base path", () => {

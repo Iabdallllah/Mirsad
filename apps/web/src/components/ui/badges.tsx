@@ -8,9 +8,12 @@ import {
   FileCheck2,
   FileWarning,
   FlaskConical,
+  GitMerge,
+  GitPullRequest,
   Info,
   Loader2,
   OctagonAlert,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   WifiOff,
@@ -22,6 +25,8 @@ import type {
   FindingSeverity,
   FindingStatus,
   InstallationStatus,
+  PatchGenerationStatus,
+  PatchStatus,
   PolicyMode,
   RepoStatus,
   ScanStatus,
@@ -335,6 +340,106 @@ export function RepoConnectionBadge({ status }: { status: RepoStatus }) {
     <span className={`${BADGE_BASE} border-border-strong bg-surface-2 text-text-muted`}>
       <Ban aria-hidden="true" className="size-3.5" />
       Disconnected
+    </span>
+  );
+}
+
+const PATCH_STATUS_MAP: Record<
+  PatchStatus,
+  { label: string; style: string; Icon: typeof GitPullRequest }
+> = {
+  draft: {
+    label: "Preparing patch",
+    style: "border-border-strong bg-surface-2 text-text-muted",
+    Icon: Clock,
+  },
+  pr_open: {
+    label: "PR open",
+    style: "border-info/40 bg-info/10 text-info",
+    Icon: GitPullRequest,
+  },
+  ci_failed: {
+    label: "CI failed",
+    style: "border-critical/40 bg-critical/10 text-critical",
+    Icon: XCircle,
+  },
+  changes_requested: {
+    label: "Changes requested",
+    style: "border-warning/40 bg-warning/10 text-warning",
+    Icon: AlertTriangle,
+  },
+  merged: {
+    label: "Merged",
+    style: "border-success/40 bg-success/10 text-success",
+    Icon: GitMerge,
+  },
+  closed: {
+    label: "Closed",
+    style: "border-border-strong bg-surface-2 text-text-muted",
+    Icon: Ban,
+  },
+  needs_rebase: {
+    label: "Needs rebase",
+    style: "border-warning/40 bg-warning/10 text-warning",
+    Icon: RefreshCw,
+  },
+  regenerate_requested: {
+    label: "Regenerated",
+    style: "border-border-strong bg-surface-2 text-text-muted",
+    Icon: RefreshCw,
+  },
+};
+
+export function PatchStatusBadge({
+  status,
+  generationStatus,
+  isDraft,
+}: {
+  status: PatchStatus;
+  generationStatus?: PatchGenerationStatus;
+  isDraft?: boolean;
+}) {
+  if (generationStatus === "queued") {
+    return (
+      <span
+        data-testid="pr-status"
+        className={`${BADGE_BASE} border-info/40 bg-info/10 text-info`}
+      >
+        <Clock aria-hidden="true" className="size-3.5" />
+        Queued for Blue Agent
+      </span>
+    );
+  }
+  if (generationStatus === "running") {
+    return (
+      <span
+        data-testid="pr-status"
+        className={`${BADGE_BASE} border-accent/40 bg-accent/10 text-accent`}
+      >
+        <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+        Generating patch
+      </span>
+    );
+  }
+  if (generationStatus === "failed") {
+    return (
+      <span
+        data-testid="pr-status"
+        className={`${BADGE_BASE} border-critical/40 bg-critical/10 text-critical`}
+      >
+        <XCircle aria-hidden="true" className="size-3.5" />
+        Generation failed
+      </span>
+    );
+  }
+  const meta = PATCH_STATUS_MAP[status];
+  const Icon = meta.Icon;
+  const suffix = status === "pr_open" && isDraft ? " · Draft PR" : "";
+  return (
+    <span data-testid="pr-status" className={`${BADGE_BASE} ${meta.style}`}>
+      <Icon aria-hidden="true" className="size-3.5" />
+      {meta.label}
+      {suffix}
     </span>
   );
 }

@@ -3,7 +3,7 @@ import { ArrowLeft, ShieldAlert } from "lucide-react";
 import { redirect } from "next/navigation";
 import { getServerApiClient } from "@/lib/api/server";
 import { isApiClientError } from "@/lib/api/client";
-import type { DomainOut, FindingOut } from "@/lib/api/types";
+import type { DomainOut, FindingOut, PatchOut } from "@/lib/api/types";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { ButtonLink } from "@/components/ui/button";
@@ -24,12 +24,21 @@ export default async function IssueDetailPage({ params }: IssueDetailProps) {
 
   let finding: FindingOut | null = null;
   let domain: DomainOut | null = null;
+  let initialPatches: PatchOut[] = [];
   let notFoundState = false;
   let loadError: { message: string; requestId?: string } | null = null;
 
   try {
     finding = await api.getFinding(findingId);
-    domain = await api.getDomain(finding.domain_id);
+    const [loadedDomain, patchList] = await Promise.all([
+      api.getDomain(finding.domain_id),
+      api.listPatches({ finding_id: findingId, limit: 10 }).catch(() => ({
+        items: [] as PatchOut[],
+        next_cursor: null,
+      })),
+    ]);
+    domain = loadedDomain;
+    initialPatches = patchList.items;
   } catch (err) {
     if (isApiClientError(err) && (err.status === 404 || err.status === 422)) {
       notFoundState = true;
@@ -81,7 +90,7 @@ export default async function IssueDetailPage({ params }: IssueDetailProps) {
         </Link>
       </div>
 
-      <FindingDetailContent finding={finding} domain={domain} />
+      <FindingDetailContent finding={finding} domain={domain} initialPatches={initialPatches} />
     </div>
   );
 }

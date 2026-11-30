@@ -13,13 +13,14 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { browserApiClient, isApiClientError } from "@/lib/api/client";
-import type { DomainOut, FindingOut } from "@/lib/api/types";
+import type { DomainOut, FindingOut, PatchOut } from "@/lib/api/types";
 import { formatLocalTimestamp } from "@/lib/domains";
 import {
   buildFindingLifecycleSteps,
   describeVulnType,
   extractEvidenceFacts,
 } from "@/lib/findings";
+import { FindingPatchPanel } from "@/components/patches/finding-patch-panel";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { CopyField } from "@/components/ui/copy-field";
@@ -35,6 +36,7 @@ type TriageStatus = "open" | "false_positive" | "wont_fix";
 type FindingDetailContentProps = {
   finding: FindingOut;
   domain?: DomainOut | null;
+  initialPatches?: PatchOut[];
   isDrawer?: boolean;
   onUpdated?: (updated: FindingOut) => void;
 };
@@ -42,6 +44,7 @@ type FindingDetailContentProps = {
 export function FindingDetailContent({
   finding: initialFinding,
   domain = null,
+  initialPatches = [],
   isDrawer = false,
   onUpdated,
 }: FindingDetailContentProps) {
@@ -271,6 +274,19 @@ export function FindingDetailContent({
           </div>
         ) : null}
       </section>
+
+      <FindingPatchPanel
+        findingId={finding.id}
+        confidence={finding.confidence}
+        findingStatus={finding.status}
+        domain={domain}
+        initialPatches={initialPatches}
+        onFindingUpdated={(nextStatus) => {
+          const updated = { ...finding, status: nextStatus };
+          setFinding(updated);
+          onUpdated?.(updated);
+        }}
+      />
 
       {/* Sanitized evidence */}
       <section
