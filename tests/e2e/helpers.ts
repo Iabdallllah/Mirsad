@@ -111,7 +111,13 @@ export async function injectSession(
   ]);
 
   await page.addInitScript(
-    ([key, value]) => window.localStorage.setItem(key, JSON.stringify(value)),
+    ([key, value]) => {
+      const markerKey = "__mirsad_e2e_seeded_token";
+      if (window.sessionStorage.getItem(markerKey) !== value.access_token) {
+        window.localStorage.setItem(key, JSON.stringify(value));
+        window.sessionStorage.setItem(markerKey, value.access_token);
+      }
+    },
     [STORAGE_KEY, stored] as const,
   );
 }
@@ -645,7 +651,12 @@ export async function seedGitHubInstallationInTestDb(params: {
 export async function seedBlueAgentScenarioInTestDb(params: {
   email: string;
 }): Promise<{
+  workspaceId: string;
+  installationRecordId: string;
+  repoConnectionId: string;
   domainId: string;
+  domainName: string;
+  scanId: string;
   repoFullName: string;
   findingGenerateId: string;
   findingPrId: string;
@@ -668,6 +679,7 @@ export async function seedBlueAgentScenarioInTestDb(params: {
     if (!workspaceId) throw new Error(`Workspace for ${params.email} not found`);
 
     const suffix = Math.random().toString(36).slice(2, 8);
+    const domainName = `blue-e2e-${suffix}.example.com`;
     const domRes = await client.query<{ id: string }>(
       `
       insert into public.domains (
@@ -680,7 +692,7 @@ export async function seedBlueAgentScenarioInTestDb(params: {
       )
       returning id
       `,
-      [workspaceId, `blue-e2e-${suffix}.example.com`, gh.repoConnectionId],
+      [workspaceId, domainName, gh.repoConnectionId],
     );
     const domainId = domRes.rows[0].id;
 
@@ -782,11 +794,90 @@ export async function seedBlueAgentScenarioInTestDb(params: {
     );
 
     return {
+      workspaceId,
+      installationRecordId: gh.installationRecordId,
+      repoConnectionId: gh.repoConnectionId,
       domainId,
+      domainName,
+      scanId,
       repoFullName: gh.repoFullName,
       findingGenerateId,
       findingPrId,
       patchId,
     };
+  });
+}
+
+export async function getWorkspaceIdForEmail(email: string): Promise<string> {
+  return withDb(async (client) => {
+    const res = await client.query<{ workspace_id: string }>(
+      `
+      select wm.workspace_id
+      from public.workspace_members wm
+      join auth.users u on u.id = wm.user_id
+      where u.email = $1
+      limit 1
+      `,
+      [email],
+    );
+    const wid = res.rows[0]?.workspace_id;
+    if (!wid) throw new Error(`Workspace for ${email} not found`);
+    return wid;
+  });
+}
+
+export async function setWorkspaceScansUsedInTestDb(
+  email: string,
+  scansUsed: number,
+): Promise<void> {
+  await withDb(async (client) => {
+    await client.query(
+      `
+      update public.plan_limits pl
+      set scans_used = $2, updated_at = now()
+      from public.workspace_members wm
+      join auth.users u on u.id = wm.user_id
+      where u.email = $1 and pl.workspace_id = wm.workspace_id
+      `,
+      [email, scansUsed],
+    );
+  });
+}
+
+export async function seedVerifiedConsentedDomainInTestDb(params: {
+  email: string;
+  domainName: string;
+  environment?: "staging" | "production";
+}): Promise<{ domainId: string; workspaceId: string }> {
+  return withDb(async (client) => {
+    const wsRes = await client.query<{ workspace_id: string }>(
+      `
+      select wm.workspace_id
+      from public.workspace_members wm
+      join auth.users u on u.id = wm.user_id
+      where u.email = $1
+      limit 1
+      `,
+      [params.email],
+    );
+    const workspaceId = wsRes.rows[0]?.workspace_id;
+    if (!workspaceId) throw new Error(`Workspace for ${params.email} not found`);
+
+    const env = params.environment ?? "staging";
+    const domRes = await client.query<{ id: string }>(
+      `
+      insert into public.domains (
+        workspace_id, name, environment, verification_status, verified_at,
+        verification_method, consent_version, consent_at
+      )
+      values (
+        $1::uuid, $2, $3::public.environment, 'verified', now(),
+        'dns_txt', '2026-11-v1', now()
+      )
+      returning id
+      `,
+      [workspaceId, params.domainName, env],
+    );
+    return { domainId: domRes.rows[0].id, workspaceId };
   });
 }
