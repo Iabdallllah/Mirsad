@@ -193,7 +193,7 @@ export function PrReviewDetailContent({ initialPatch }: { initialPatch: PatchOut
               <>
                 {" "}
                 <Link
-                  href={`/scans/${encodeURIComponent(feedback.scanId)}`}
+                  href={`/pentests/${encodeURIComponent(feedback.scanId)}`}
                   className="font-medium underline underline-offset-4"
                 >
                   View re-verify scan

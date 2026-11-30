@@ -175,7 +175,7 @@ export function FindingPatchPanel({
             <>
               {" "}
               <Link
-                href={`/scans/${encodeURIComponent(feedback.scanId)}`}
+                href={`/pentests/${encodeURIComponent(feedback.scanId)}`}
                 className="font-medium underline underline-offset-4"
               >
                 Track re-verify scan
