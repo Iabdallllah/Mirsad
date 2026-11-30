@@ -368,6 +368,91 @@ export interface paths {
         patch: operations["update_finding_status_api_v1_findings__finding_id__patch"];
         trace?: never;
     };
+    "/api/v1/patches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Patches */
+        get: operations["list_patches_api_v1_patches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patches/{patch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Patch */
+        get: operations["get_patch_api_v1_patches__patch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings/{finding_id}/fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Finding Fix */
+        post: operations["generate_finding_fix_api_v1_findings__finding_id__fix_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings/{finding_id}/regenerate-fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Regenerate Finding Fix */
+        post: operations["regenerate_finding_fix_api_v1_findings__finding_id__regenerate_fix_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings/{finding_id}/reverify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reverify Finding */
+        post: operations["reverify_finding_api_v1_findings__finding_id__reverify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/github/install-url": {
         parameters: {
             query?: never;
@@ -850,6 +935,147 @@ export interface components {
             user: components["schemas"]["UserOut"];
             workspace: components["schemas"]["WorkspaceOut"];
             usage: components["schemas"]["UsageOut"];
+        };
+        /** PatchFindingSummaryOut */
+        PatchFindingSummaryOut: {
+            /** Id */
+            id: string;
+            /** Domain Id */
+            domain_id: string;
+            /** Domain Name */
+            domain_name?: string | null;
+            /** Title */
+            title: string;
+            /** Vuln Type */
+            vuln_type: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "critical" | "high" | "medium" | "low";
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "confirmed" | "suspected";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "patch_needs_review" | "pr_open" | "waiting_deploy" | "verifying" | "verified_fixed" | "still_vulnerable" | "false_positive" | "wont_fix" | "regression";
+            /** Endpoint Path */
+            endpoint_path?: string | null;
+            /** Http Method */
+            http_method?: string | null;
+        };
+        /** PatchGenerateIn */
+        PatchGenerateIn: {
+            /** Note */
+            note?: string | null;
+        };
+        /** PatchGenerateOut */
+        PatchGenerateOut: {
+            patch: components["schemas"]["PatchOut"];
+            /** Job Id */
+            job_id: string;
+        };
+        /** PatchListOut */
+        PatchListOut: {
+            /** Items */
+            items: components["schemas"]["PatchOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /** PatchOut */
+        PatchOut: {
+            /** Id */
+            id: string;
+            /** Finding Id */
+            finding_id: string;
+            /** Domain Id */
+            domain_id?: string | null;
+            /** Scan Id */
+            scan_id?: string | null;
+            /** Repo Connection Id */
+            repo_connection_id?: string | null;
+            /** Repo Full Name */
+            repo_full_name?: string | null;
+            /** Branch Name */
+            branch_name: string;
+            /** Base Branch */
+            base_branch?: string | null;
+            /** Base Sha */
+            base_sha?: string | null;
+            /** Head Sha */
+            head_sha?: string | null;
+            /** Commit Sha */
+            commit_sha?: string | null;
+            /** Pr Number */
+            pr_number?: number | null;
+            /** Pr Url */
+            pr_url?: string | null;
+            /** Pr Title */
+            pr_title?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "pr_open" | "ci_failed" | "changes_requested" | "merged" | "closed" | "needs_rebase" | "regenerate_requested";
+            /**
+             * Generation Status
+             * @enum {string}
+             */
+            generation_status: "queued" | "running" | "completed" | "failed" | "cancelled";
+            /**
+             * Is Draft
+             * @default true
+             */
+            is_draft: boolean;
+            /** Ci Status */
+            ci_status?: string | null;
+            /** Diff Text */
+            diff_text?: string | null;
+            /** Files Changed */
+            files_changed?: string[];
+            /** Explanation */
+            explanation?: string | null;
+            /** Testing Instructions */
+            testing_instructions?: string | null;
+            /** Llm Provider */
+            llm_provider?: string | null;
+            /** Llm Model */
+            llm_model?: string | null;
+            /**
+             * Llm Tokens
+             * @default 0
+             */
+            llm_tokens: number;
+            /**
+             * Llm Calls
+             * @default 0
+             */
+            llm_calls: number;
+            /** Cost Estimate Usd */
+            cost_estimate_usd?: number | null;
+            /** User Note */
+            user_note?: string | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+            /** Merged At */
+            merged_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            finding?: components["schemas"]["PatchFindingSummaryOut"] | null;
         };
         /** ReadyChecks */
         ReadyChecks: {
@@ -2205,6 +2431,180 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FindingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_patches_api_v1_patches_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+                domain_id?: string | null;
+                finding_id?: string | null;
+                status?: ("draft" | "pr_open" | "ci_failed" | "changes_requested" | "merged" | "closed" | "needs_rebase" | "regenerate_requested") | null;
+                generation_status?: ("queued" | "running" | "completed" | "failed" | "cancelled") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatchListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_patch_api_v1_patches__patch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_finding_fix_api_v1_findings__finding_id__fix_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchGenerateIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatchGenerateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_finding_fix_api_v1_findings__finding_id__regenerate_fix_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchGenerateIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatchGenerateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reverify_finding_api_v1_findings__finding_id__reverify_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanCreateOut"];
                 };
             };
             /** @description Validation Error */

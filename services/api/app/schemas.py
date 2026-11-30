@@ -484,3 +484,91 @@ class GitHubWebhookOut(BaseModel):
     delivery_id: str
     event: str
     outcome: str
+
+
+# ---------------------------------------------------------------------------
+# Blue Agent Patches & PR Reviews (plan.md §8.1, §8.2, §10.2)
+# ---------------------------------------------------------------------------
+PatchStatusLiteral = Literal[
+    "draft",
+    "pr_open",
+    "ci_failed",
+    "changes_requested",
+    "merged",
+    "closed",
+    "needs_rebase",
+    "regenerate_requested",
+]
+PatchGenerationStatusLiteral = Literal[
+    "queued",
+    "running",
+    "completed",
+    "failed",
+    "cancelled",
+]
+
+
+class PatchFindingSummaryOut(BaseModel):
+    id: str
+    domain_id: str
+    domain_name: str | None = None
+    title: str
+    vuln_type: str
+    severity: SeverityLiteral
+    confidence: ConfidenceLiteral
+    status: FindingStatusLiteral
+    endpoint_path: str | None = None
+    http_method: str | None = None
+
+
+class PatchOut(BaseModel):
+    id: str
+    finding_id: str
+    domain_id: str | None = None
+    scan_id: str | None = None
+    repo_connection_id: str | None = None
+    repo_full_name: str | None = None
+    branch_name: str
+    base_branch: str | None = None
+    base_sha: str | None = None
+    head_sha: str | None = None
+    commit_sha: str | None = None
+    pr_number: int | None = None
+    pr_url: str | None = None
+    pr_title: str | None = None
+    status: PatchStatusLiteral
+    generation_status: PatchGenerationStatusLiteral
+    is_draft: bool = True
+    ci_status: str | None = None
+    diff_text: str | None = None
+    files_changed: list[str] = Field(default_factory=list)
+    explanation: str | None = None
+    testing_instructions: str | None = None
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    llm_tokens: int = 0
+    llm_calls: int = 0
+    cost_estimate_usd: float | None = None
+    user_note: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+    merged_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+    finding: PatchFindingSummaryOut | None = None
+
+
+class PatchListOut(BaseModel):
+    items: list[PatchOut]
+    next_cursor: str | None = None
+
+
+class PatchGenerateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class PatchGenerateOut(BaseModel):
+    patch: PatchOut
+    job_id: str
