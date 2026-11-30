@@ -16,7 +16,7 @@ import socket
 import uuid
 from collections.abc import Callable
 
-from .agents import RedAgent
+from .agents import BlueAgent, RedAgent
 from .config import WorkerSettings
 from .crypto import build_auth_headers, decrypt_auth_secret
 from .egress import (
@@ -28,13 +28,15 @@ from .egress import (
     TargetEnvironment,
     VerifiedTarget,
 )
+from .github_app import GitHubPRClient, HttpxGitHubPRClient
 from .llm import LLMBudget, LLMRouter, build_router_from_config
-from .persistence import LeaseLostError, persist_scan_result
-from .queue import ClaimedJob, ScanQueueStore, ScanTargetContext
+from .persistence import LeaseLostError, persist_patch_result, persist_scan_result
+from .queue import ClaimedJob, ClaimedPatchJob, ScanQueueStore, ScanTargetContext
 
 logger = logging.getLogger("mirsad.worker")
 
 LLMRouterFactory = Callable[[WorkerSettings], LLMRouter]
+GitHubClientFactory = Callable[[WorkerSettings], GitHubPRClient]
 
 
 def default_worker_id() -> str:
@@ -48,6 +50,14 @@ def default_llm_router_factory(settings: WorkerSettings) -> LLMRouter:
         max_seconds=settings.effective_max_duration_sec,
     )
     return build_router_from_config(settings.litellm_config_path, budget=budget)
+
+
+def default_github_client_factory(settings: WorkerSettings) -> GitHubPRClient:
+    return HttpxGitHubPRClient(
+        app_id=settings.github_app_id,
+        private_key_pem=settings.github_app_private_key,
+        api_base_url=settings.github_api_base_url,
+    )
 
 
 def build_policy_for_context(
@@ -96,11 +106,13 @@ class WorkerConsumer:
         *,
         worker_id: str | None = None,
         llm_router_factory: LLMRouterFactory = default_llm_router_factory,
+        github_client_factory: GitHubClientFactory = default_github_client_factory,
     ) -> None:
         self._store = store
         self._settings = settings
         self._worker_id = worker_id or settings.worker_id or default_worker_id()
         self._llm_router_factory = llm_router_factory
+        self._github_client_factory = github_client_factory
         self._stop_event = asyncio.Event()
         self._active_tasks: set[asyncio.Task[None]] = set()
         self._semaphore = asyncio.Semaphore(settings.effective_concurrency)
@@ -117,12 +129,14 @@ class WorkerConsumer:
         self._stop_event.set()
 
     async def run_once(self) -> bool:
-        """Reclaim stale leases, claim at most one job, and execute it synchronously.
+        """Reclaim stale leases, claim at most one scan or patch job, and execute it.
 
         Returns ``True`` if a job was claimed and processed, else ``False``.
         """
 
         await self._store.reclaim_stale_jobs()
+        if hasattr(self._store, "reclaim_stale_patch_jobs"):
+            await self._store.reclaim_stale_patch_jobs()
         await self._store.upsert_worker_heartbeat(
             worker_id=self._worker_id,
             status="idle",
@@ -132,9 +146,19 @@ class WorkerConsumer:
             worker_id=self._worker_id,
             lease_timeout_sec=self._settings.effective_lease_timeout_sec,
         )
-        if job is None:
+        if job is not None:
+            await self._process_claimed_job(job)
+            return True
+
+        if not hasattr(self._store, "claim_next_patch_job"):
             return False
-        await self._process_claimed_job(job)
+        patch_job = await self._store.claim_next_patch_job(
+            worker_id=self._worker_id,
+            lease_timeout_sec=self._settings.effective_lease_timeout_sec,
+        )
+        if patch_job is None:
+            return False
+        await self._process_claimed_patch_job(patch_job)
         return True
 
     async def run_forever(self) -> None:
@@ -159,6 +183,8 @@ class WorkerConsumer:
             while not self._stop_event.is_set():
                 try:
                     await self._store.reclaim_stale_jobs()
+                    if hasattr(self._store, "reclaim_stale_patch_jobs"):
+                        await self._store.reclaim_stale_patch_jobs()
                 except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "stale lease reclaim failed",
@@ -173,18 +199,33 @@ class WorkerConsumer:
                             worker_id=self._worker_id,
                             lease_timeout_sec=self._settings.effective_lease_timeout_sec,
                         )
+                        patch_job = (
+                            None
+                            if job is not None or not hasattr(self._store, "claim_next_patch_job")
+                            else await self._store.claim_next_patch_job(
+                                worker_id=self._worker_id,
+                                lease_timeout_sec=self._settings.effective_lease_timeout_sec,
+                            )
+                        )
                     except Exception:
                         self._semaphore.release()
                         raise
-                    if job is None:
+                    if job is None and patch_job is None:
                         self._semaphore.release()
                         break
 
                     claimed_any = True
-                    task = asyncio.create_task(
-                        self._run_job_slot(job),
-                        name=f"scan-job-{job.scan_id}",
-                    )
+                    if job is not None:
+                        task = asyncio.create_task(
+                            self._run_job_slot(job),
+                            name=f"scan-job-{job.scan_id}",
+                        )
+                    else:
+                        assert patch_job is not None
+                        task = asyncio.create_task(
+                            self._run_patch_job_slot(patch_job),
+                            name=f"patch-job-{patch_job.patch_id}",
+                        )
                     self._active_tasks.add(task)
                     task.add_done_callback(self._active_tasks.discard)
 
@@ -474,3 +515,162 @@ class WorkerConsumer:
             for task in pending:
                 with contextlib.suppress(BaseException):
                     await task
+
+    async def _run_patch_job_slot(self, job: ClaimedPatchJob) -> None:
+        try:
+            await self._process_claimed_patch_job(job)
+        finally:
+            self._semaphore.release()
+
+    async def _process_claimed_patch_job(self, job: ClaimedPatchJob) -> None:
+        logger.info(
+            "claimed patch job",
+            extra={
+                "worker_id": self._worker_id,
+                "job_id": job.job_id,
+                "patch_id": job.patch_id,
+                "finding_id": job.finding_id,
+                "workspace_id": job.workspace_id,
+                "attempt": job.attempts,
+            },
+        )
+        ctx = await self._store.load_patch_context(job)
+        if ctx is None:
+            await self._store.mark_patch_failed(
+                job,
+                worker_id=self._worker_id,
+                error_code="PATCH_CONTEXT_MISSING",
+                message="Finding, verified domain, or active GitHub repo connection is missing.",
+            )
+            return
+
+        router = self._llm_router_factory(self._settings)
+        patch_budget = LLMBudget(
+            max_tokens=min(router.budget.max_tokens, self._settings.effective_max_tokens),
+            max_calls=min(
+                router.budget.max_calls,
+                max(1, self._settings.patch_max_llm_calls),
+                self._settings.effective_max_llm_calls,
+            ),
+            max_seconds=min(
+                self._settings.patch_max_duration_sec,
+                self._settings.effective_max_duration_sec,
+            ),
+        )
+        patch_router = LLMRouter(providers=router.providers, budget=patch_budget)
+        github_client = self._github_client_factory(self._settings)
+        agent = BlueAgent(
+            router=patch_router,
+            github_client=github_client,
+            max_duration_seconds=min(
+                self._settings.patch_max_duration_sec,
+                self._settings.effective_max_duration_sec,
+            ),
+        )
+
+        lease_lost_or_cancelled = asyncio.Event()
+        patch_task = asyncio.create_task(
+            agent.run(ctx),
+            name=f"execute-patch-{job.patch_id}",
+        )
+        renew_task = asyncio.create_task(
+            self._patch_lease_renew_loop(job, patch_task, lease_lost_or_cancelled),
+            name=f"renew-patch-lease-{job.patch_id}",
+        )
+        try:
+            result = await patch_task
+        except asyncio.CancelledError:
+            logger.warning(
+                "patch job cancelled",
+                extra={
+                    "worker_id": self._worker_id,
+                    "patch_id": job.patch_id,
+                    "lease_lost": lease_lost_or_cancelled.is_set(),
+                },
+            )
+            return
+        except Exception as exc:  # noqa: BLE001
+            logger.exception(
+                "patch execution crashed",
+                extra={
+                    "worker_id": self._worker_id,
+                    "patch_id": job.patch_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            await self._store.mark_patch_failed(
+                job,
+                worker_id=self._worker_id,
+                error_code="PATCH_EXECUTION_ERROR",
+                message="Patch generation failed due to an unexpected internal error.",
+            )
+            return
+        finally:
+            renew_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await renew_task
+
+        try:
+            async with self._store.pool.acquire() as conn:
+                persisted_status = await persist_patch_result(
+                    conn,
+                    job_id=job.job_id,
+                    patch_id=job.patch_id,
+                    finding_id=job.finding_id,
+                    workspace_id=job.workspace_id,
+                    worker_id=self._worker_id,
+                    attempts=job.attempts,
+                    result=result,
+                )
+        except LeaseLostError:
+            logger.warning(
+                "lost lease before patch persistence",
+                extra={"worker_id": self._worker_id, "patch_id": job.patch_id},
+            )
+            return
+
+        logger.info(
+            "patch persisted",
+            extra={
+                "worker_id": self._worker_id,
+                "patch_id": job.patch_id,
+                "workspace_id": job.workspace_id,
+                "status": persisted_status,
+                "pr_number": result.pr_number,
+                "is_draft": result.is_draft,
+                "llm_calls": result.llm_calls,
+            },
+        )
+
+    async def _patch_lease_renew_loop(
+        self,
+        job: ClaimedPatchJob,
+        patch_task: asyncio.Task[object],
+        lease_lost_or_cancelled: asyncio.Event,
+    ) -> None:
+        lease_timeout = self._settings.effective_lease_timeout_sec
+        interval = max(1.0, lease_timeout / 3.0)
+        while not patch_task.done():
+            await asyncio.sleep(interval)
+            if patch_task.done():
+                break
+            try:
+                held, cancelled = await self._store.renew_patch_lease(
+                    job,
+                    worker_id=self._worker_id,
+                    lease_timeout_sec=lease_timeout,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "patch lease renewal failed",
+                    extra={
+                        "worker_id": self._worker_id,
+                        "patch_id": job.patch_id,
+                        "error_type": type(exc).__name__,
+                    },
+                )
+                continue
+            if cancelled or not held:
+                lease_lost_or_cancelled.set()
+                patch_task.cancel()
+                return

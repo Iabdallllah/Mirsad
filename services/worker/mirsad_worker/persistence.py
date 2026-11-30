@@ -8,6 +8,7 @@ from typing import Any
 
 import asyncpg
 
+from .agents.blue import BlueAgentResult
 from .agents.red import RedAgentResult
 from .coverage import CoverageReceipt
 from .findings import Finding
@@ -362,3 +363,205 @@ async def persist_scan_result(
         )
 
     return final_status
+
+
+async def persist_patch_result(
+    conn: asyncpg.Connection,
+    *,
+    job_id: str,
+    patch_id: str,
+    finding_id: str,
+    workspace_id: str,
+    worker_id: str,
+    attempts: int,
+    result: BlueAgentResult,
+) -> str:
+    """Persist Blue Agent outcome inside a leased DB transaction (sanitized + lease-fenced)."""
+
+    final_job_status = "completed" if result.generation_status == "completed" else "failed"
+    last_error = sanitize_text(result.error_code)[:128] if result.error_code else None
+    safe_title = sanitize_text(result.pr_title)[:500] if result.pr_title else None
+    safe_diff = (
+        sanitize_text(result.diff_text).encode("utf-8")[:65_500].decode("utf-8", errors="ignore")
+        if result.diff_text
+        else None
+    )
+    safe_explanation = (
+        sanitize_text(result.explanation)[:8000] if result.explanation else None
+    )
+    safe_testing = (
+        sanitize_text(result.testing_instructions)[:4000]
+        if result.testing_instructions
+        else None
+    )
+    safe_error_msg = sanitize_text(result.error_message)[:1000] if result.error_message else None
+    safe_files = sanitize_data(list(result.files_changed))
+
+    async with conn.transaction():
+        gen_status = await conn.fetchval(
+            """
+            select generation_status from public.patches
+            where id = $1::uuid and workspace_id = $2::uuid
+            for update
+            """,
+            patch_id,
+            workspace_id,
+        )
+        if gen_status == "cancelled":
+            await conn.execute(
+                """
+                update public.patch_jobs
+                set status = 'cancelled', finished_at = now(), updated_at = now()
+                where id = $1::uuid and workspace_id = $2::uuid and worker_id = $3 and attempts = $4
+                """,
+                job_id,
+                workspace_id,
+                worker_id,
+                attempts,
+            )
+            return "cancelled"
+
+        claimed_row = await conn.fetchrow(
+            """
+            update public.patch_jobs
+            set status = $5,
+                finished_at = now(),
+                last_error = $6,
+                updated_at = now()
+            where id = $1::uuid
+              and workspace_id = $2::uuid
+              and status = 'leased'
+              and worker_id = $3
+              and attempts = $4
+            returning id
+            """,
+            job_id,
+            workspace_id,
+            worker_id,
+            attempts,
+            final_job_status,
+            last_error,
+        )
+        if claimed_row is None:
+            raise LeaseLostError(f"Patch job lease lost for patch {patch_id}.")
+
+        await conn.execute(
+            """
+            update public.patches
+            set generation_status = $3,
+                status = $4::public.patch_status,
+                is_draft = $5,
+                branch_name = $6,
+                base_branch = $7,
+                base_sha = $8,
+                head_sha = $9,
+                commit_sha = coalesce($9, commit_sha),
+                pr_number = $10,
+                pr_url = $11,
+                pr_title = $12,
+                diff_text = $13,
+                files_changed = $14::jsonb,
+                explanation = $15,
+                testing_instructions = $16,
+                llm_provider = $17,
+                llm_model = $18,
+                llm_tokens = $19,
+                llm_calls = $20,
+                cost_estimate_usd = $21,
+                error_code = $22,
+                error_message = $23,
+                updated_at = now()
+            where id = $1::uuid and workspace_id = $2::uuid
+            """,
+            patch_id,
+            workspace_id,
+            result.generation_status,
+            result.patch_status,
+            result.is_draft,
+            result.branch_name,
+            result.base_branch,
+            result.base_sha,
+            result.head_sha,
+            result.pr_number,
+            sanitize_text(result.pr_url) if result.pr_url else None,
+            safe_title,
+            safe_diff,
+            json.dumps(safe_files, ensure_ascii=False),
+            safe_explanation,
+            safe_testing,
+            result.llm_provider,
+            result.llm_model,
+            int(result.llm_tokens),
+            int(result.llm_calls),
+            float(result.cost_estimate_usd),
+            last_error,
+            safe_error_msg,
+        )
+
+        if result.generation_status == "completed":
+            await conn.execute(
+                """
+                update public.findings
+                set status = 'pr_open', updated_at = now()
+                where id = $1::uuid
+                  and workspace_id = $2::uuid
+                  and status in ('open', 'patch_needs_review', 'still_vulnerable', 'regression')
+                """,
+                finding_id,
+                workspace_id,
+            )
+            owner_id = await conn.fetchval(
+                "select owner_user_id from public.workspaces where id = $1::uuid",
+                workspace_id,
+            )
+            if owner_id is not None:
+                await conn.execute(
+                    """
+                    insert into public.notifications (
+                      workspace_id, user_id, type, title, body, metadata
+                    )
+                    values ($1::uuid, $2::uuid, 'pr_opened', $3, $4, $5::jsonb)
+                    """,
+                    workspace_id,
+                    str(owner_id),
+                    f"Draft fix PR #{result.pr_number} opened",
+                    sanitize_text(safe_title or "Review and merge the Draft PR on GitHub."),
+                    json.dumps(
+                        sanitize_data(
+                            {
+                                "patch_id": patch_id,
+                                "finding_id": finding_id,
+                                "pr_number": result.pr_number,
+                                "is_draft": result.is_draft,
+                            }
+                        )
+                    ),
+                )
+
+        audit_meta = sanitize_data(
+            {
+                "finding_id": finding_id,
+                "generation_status": result.generation_status,
+                "patch_status": result.patch_status,
+                "pr_number": result.pr_number,
+                "is_draft": result.is_draft,
+                "files_changed": list(result.files_changed),
+                "llm_calls": result.llm_calls,
+                "llm_tokens": result.llm_tokens,
+                "error_code": last_error,
+            }
+        )
+        await conn.execute(
+            """
+            insert into public.audit_logs (
+              workspace_id, action, resource_type, resource_id, metadata
+            )
+            values ($1::uuid, $2, 'patch', $3::uuid, $4::jsonb)
+            """,
+            workspace_id,
+            f"patch.{result.generation_status}",
+            patch_id,
+            json.dumps(audit_meta, ensure_ascii=False, sort_keys=True),
+        )
+
+    return result.generation_status
