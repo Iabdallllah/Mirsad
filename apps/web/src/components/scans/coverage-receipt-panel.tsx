@@ -293,7 +293,12 @@ export function CoverageReceiptPanel({
       {receipt.discovery.length > 0 ? (
         <div>
           <h3 className="text-sm font-semibold text-text">Discovery sources</h3>
-          <div className="mt-2 overflow-x-auto rounded-md border border-border bg-bg">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Endpoint discovery sources"
+            className="mt-2 overflow-x-auto rounded-md border border-border bg-bg"
+          >
             <table className="w-full text-left text-xs">
               <caption className="sr-only">Endpoint discovery sources</caption>
               <thead className="bg-surface-2 uppercase tracking-wide text-text-muted">

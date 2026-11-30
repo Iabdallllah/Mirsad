@@ -126,6 +126,8 @@ export function ScanDetailView({
     } catch (err) {
       if (isApiClientError(err)) {
         setActionError({ message: err.message, requestId: err.requestId });
+      } else {
+        setActionError({ message: "Could not refresh scan status. Please retry." });
       }
     } finally {
       setRefreshing(false);
@@ -562,6 +564,9 @@ export function ScanDetailView({
         ) : showRawLogs ? (
           <div
             data-testid="raw-scan-logs"
+            tabIndex={0}
+            role="region"
+            aria-label="Raw technical scan logs"
             className="max-h-96 overflow-auto rounded-md border border-border bg-bg p-4 font-mono text-xs text-text"
           >
             {[...events].reverse().map((event) => (
@@ -573,7 +578,7 @@ export function ScanDetailView({
                 <span className="uppercase text-text-muted">[{event.level}]</span>{" "}
                 <span>{event.message}</span>
                 {event.metadata && Object.keys(event.metadata).length > 0 ? (
-                  <pre className="mt-1 overflow-x-auto text-[11px] text-text-muted">
+                  <pre tabIndex={0} className="mt-1 overflow-x-auto text-[11px] text-text-muted">
                     {JSON.stringify(event.metadata)}
                   </pre>
                 ) : null}

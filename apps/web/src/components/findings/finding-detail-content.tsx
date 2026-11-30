@@ -325,7 +325,10 @@ export function FindingDetailContent({
           <h3 className="text-xs font-medium uppercase tracking-wide text-text-muted">
             Sanitized evidence payload
           </h3>
-          <pre className="mt-2 max-h-80 overflow-auto rounded-md border border-border bg-bg p-4 font-mono text-xs text-text">
+          <pre
+            tabIndex={0}
+            className="mt-2 max-h-80 overflow-auto rounded-md border border-border bg-bg p-4 font-mono text-xs text-text"
+          >
             {evidenceJson}
           </pre>
         </div>

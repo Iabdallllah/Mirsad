@@ -39,6 +39,7 @@ export function CopyField({
       <div className="flex items-stretch gap-2">
         <code
           data-testid={testId}
+          tabIndex={0}
           className={`flex-1 overflow-x-auto rounded-md border border-border bg-bg px-3 py-2.5 text-xs text-text ${
             monospace ? "font-mono" : ""
           }`}
