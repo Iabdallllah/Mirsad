@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 EnvironmentLiteral = Literal["staging", "production"]
 VerificationStatusLiteral = Literal["pending", "verified", "failed"]
@@ -64,6 +64,12 @@ class WorkspaceOut(BaseModel):
     plan: str
     role: str
     suspended_at: datetime | None = None
+
+
+class WorkspaceUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=120)
 
 
 class UsageOut(BaseModel):
@@ -128,6 +134,39 @@ class DomainAuthConfigSummaryOut(BaseModel):
     updated_at: datetime | None = None
 
 
+RepoStatusLiteral = Literal["connected", "disconnected"]
+InstallationStatusLiteral = Literal["connected", "suspended", "disconnected"]
+GitHubAccountTypeLiteral = Literal["User", "Organization"]
+GitHubRepoSelectionLiteral = Literal["all", "selected"]
+
+
+class DomainRepoConnectionOut(BaseModel):
+    id: str
+    installation_id: int
+    repo_id: int
+    repo_full_name: str
+    default_branch: str | None = None
+    status: RepoStatusLiteral
+
+
+class DomainRepoLinkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    repo_connection_id: str | None = None
+    installation_id: int | None = Field(default=None, ge=1)
+    repo_id: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def validate_target(self) -> DomainRepoLinkIn:
+        has_conn_id = self.repo_connection_id is not None and bool(self.repo_connection_id.strip())
+        has_pair = self.installation_id is not None and self.repo_id is not None
+        if not has_conn_id and not has_pair:
+            raise ValueError(
+                "Provide repo_connection_id or both installation_id and repo_id."
+            )
+        return self
+
+
 class DomainOut(BaseModel):
     id: str
     name: str
@@ -142,6 +181,7 @@ class DomainOut(BaseModel):
     consent_at: datetime | None = None
     next_scan_at: datetime | None = None
     auth_config: DomainAuthConfigSummaryOut | None = None
+    repo_connection: DomainRepoConnectionOut | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -376,3 +416,71 @@ class FindingUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["open", "false_positive", "wont_fix"]
+
+
+# ---------------------------------------------------------------------------
+# GitHub App Installations, Repo Connections, and Webhooks (plan.md §10.2, §11.1)
+# ---------------------------------------------------------------------------
+class GitHubInstallUrlOut(BaseModel):
+    configured: bool
+    app_slug: str | None = None
+    install_url: str | None = None
+    expires_at: datetime | None = None
+
+
+class GitHubInstallationConnectIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    installation_id: int = Field(ge=1)
+    state: str | None = Field(default=None, max_length=1024)
+    setup_action: str | None = Field(default=None, max_length=64)
+    code: str | None = Field(default=None, max_length=512)
+
+
+class RepoConnectionOut(BaseModel):
+    id: str
+    github_installation_id: str | None = None
+    installation_id: int
+    repo_id: int
+    repo_full_name: str
+    default_branch: str | None = None
+    is_private: bool = False
+    status: RepoStatusLiteral
+    linked_domain_ids: list[str] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class RepoConnectionListOut(BaseModel):
+    items: list[RepoConnectionOut]
+
+
+class GitHubInstallationOut(BaseModel):
+    id: str
+    installation_id: int
+    account_id: int | None = None
+    account_login: str
+    account_type: GitHubAccountTypeLiteral
+    repository_selection: GitHubRepoSelectionLiteral
+    permissions: dict[str, str]
+    status: InstallationStatusLiteral
+    connected_repos_count: int
+    repos: list[RepoConnectionOut]
+    last_synced_at: datetime | None = None
+    suspended_at: datetime | None = None
+    disconnected_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class GitHubInstallationListOut(BaseModel):
+    app_configured: bool
+    app_slug: str | None = None
+    items: list[GitHubInstallationOut]
+
+
+class GitHubWebhookOut(BaseModel):
+    status: Literal["processed", "ignored", "duplicate"]
+    delivery_id: str
+    event: str
+    outcome: str

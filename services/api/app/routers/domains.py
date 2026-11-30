@@ -24,10 +24,13 @@ from app.schemas import (
     DomainCreateIn,
     DomainListOut,
     DomainOut,
+    DomainRepoConnectionOut,
+    DomainRepoLinkIn,
     DomainUpdateIn,
     DomainVerifyIn,
     DomainVerifyOut,
     EnvironmentLiteral,
+    RepoStatusLiteral,
     VerificationAttemptOut,
     VerificationChallengeOut,
     VerificationDetailOut,
@@ -76,6 +79,7 @@ def _domain_from_row(
     row: asyncpg.Record,
     *,
     auth_config: DomainAuthConfigSummaryOut | None = None,
+    repo_connection: DomainRepoConnectionOut | None = None,
 ) -> DomainOut:
     preferred_method = cast(
         VerificationMethodLiteral,
@@ -100,9 +104,68 @@ def _domain_from_row(
         consent_at=cast(datetime | None, row["consent_at"]),
         next_scan_at=cast(datetime | None, row["next_scan_at"]),
         auth_config=auth_config,
+        repo_connection=repo_connection,
         created_at=cast(datetime, row["created_at"]),
         updated_at=cast(datetime, row["updated_at"]),
     )
+
+
+def _domain_from_joined_row(row: asyncpg.Record) -> DomainOut:
+    auth_summary = (
+        DomainAuthConfigSummaryOut(
+            configured=True,
+            type=cast(AuthConfigTypeLiteral, row["auth_type"]),
+            updated_at=cast(datetime | None, row["auth_updated_at"]),
+        )
+        if row["auth_type"] is not None
+        else DomainAuthConfigSummaryOut(configured=False)
+    )
+    repo_conn = (
+        DomainRepoConnectionOut(
+            id=str(row["rc_id"]),
+            installation_id=int(row["rc_installation_id"]),
+            repo_id=int(row["rc_repo_id"]),
+            repo_full_name=str(row["rc_repo_full_name"]),
+            default_branch=cast(str | None, row["rc_default_branch"]),
+            status=cast(
+                RepoStatusLiteral,
+                "disconnected"
+                if row["gi_status"] in ("disconnected", "suspended")
+                else str(row["rc_status"]),
+            ),
+        )
+        if row["rc_id"] is not None
+        else None
+    )
+    return _domain_from_row(row, auth_config=auth_summary, repo_connection=repo_conn)
+
+
+_DOMAIN_SELECT_SQL = """
+    select
+      d.id, d.name, d.environment, d.verification_status, d.verified_at,
+      d.verification_method, d.verification_token, d.consent_version,
+      d.consent_at, d.next_scan_at, d.created_at, d.updated_at,
+      ac.type as auth_type, ac.updated_at as auth_updated_at,
+      rc.id as rc_id, rc.installation_id as rc_installation_id,
+      rc.repo_id as rc_repo_id, rc.repo_full_name as rc_repo_full_name,
+      rc.default_branch as rc_default_branch, rc.status as rc_status,
+      gi.status as gi_status
+    from public.domains d
+    left join public.domain_auth_configs ac on ac.domain_id = d.id
+    left join public.repo_connections rc on rc.id = d.repo_connection_id
+    left join public.github_installations gi on gi.id = rc.github_installation_id
+"""
+
+
+async def _fetch_domain_out(
+    conn: asyncpg.Connection, *, domain_id: str, workspace_id: str
+) -> DomainOut | None:
+    row = await conn.fetchrow(
+        f"{_DOMAIN_SELECT_SQL} where d.id = $1::uuid and d.workspace_id = $2::uuid",
+        domain_id,
+        workspace_id,
+    )
+    return _domain_from_joined_row(row) if row is not None else None
 
 
 async def _write_audit(
@@ -143,33 +206,15 @@ async def list_domains(
     async with pool.acquire() as conn:
         workspace = await resolve_owner_workspace(conn, user_id, require_active=False)
         rows = await conn.fetch(
-            """
-            select
-              d.id, d.name, d.environment, d.verification_status, d.verified_at,
-              d.verification_method, d.verification_token, d.consent_version,
-              d.consent_at, d.next_scan_at, d.created_at, d.updated_at,
-              ac.type as auth_type, ac.updated_at as auth_updated_at
-            from public.domains d
-            left join public.domain_auth_configs ac on ac.domain_id = d.id
+            f"""
+            {_DOMAIN_SELECT_SQL}
             where d.workspace_id = $1::uuid
             order by d.created_at desc, d.id desc
             """,
             workspace.workspace_id,
         )
 
-    items: list[DomainOut] = []
-    for row in rows:
-        auth_summary = (
-            DomainAuthConfigSummaryOut(
-                configured=True,
-                type=cast(AuthConfigTypeLiteral, row["auth_type"]),
-                updated_at=cast(datetime | None, row["auth_updated_at"]),
-            )
-            if row["auth_type"] is not None
-            else DomainAuthConfigSummaryOut(configured=False)
-        )
-        items.append(_domain_from_row(row, auth_config=auth_summary))
-    return DomainListOut(items=items)
+    return DomainListOut(items=[_domain_from_joined_row(row) for row in rows])
 
 
 @router.post("", response_model=DomainOut, status_code=status.HTTP_201_CREATED)
@@ -277,32 +322,12 @@ async def get_domain(
     pool = get_pool(request)
     async with pool.acquire() as conn:
         workspace = await resolve_owner_workspace(conn, user_id, require_active=False)
-        row = await conn.fetchrow(
-            """
-            select
-              d.id, d.name, d.environment, d.verification_status, d.verified_at,
-              d.verification_method, d.verification_token, d.consent_version,
-              d.consent_at, d.next_scan_at, d.created_at, d.updated_at,
-              ac.type as auth_type, ac.updated_at as auth_updated_at
-            from public.domains d
-            left join public.domain_auth_configs ac on ac.domain_id = d.id
-            where d.id = $1::uuid and d.workspace_id = $2::uuid
-            """,
-            parsed_id,
-            workspace.workspace_id,
+        domain = await _fetch_domain_out(
+            conn, domain_id=parsed_id, workspace_id=workspace.workspace_id
         )
-    if row is None:
+    if domain is None:
         raise ApiError(404, "NOT_FOUND", "Domain not found.")
-    auth_summary = (
-        DomainAuthConfigSummaryOut(
-            configured=True,
-            type=cast(AuthConfigTypeLiteral, row["auth_type"]),
-            updated_at=cast(datetime | None, row["auth_updated_at"]),
-        )
-        if row["auth_type"] is not None
-        else DomainAuthConfigSummaryOut(configured=False)
-    )
-    return _domain_from_row(row, auth_config=auth_summary)
+    return domain
 
 
 @router.patch("/{domain_id}", response_model=DomainOut)
@@ -364,24 +389,19 @@ async def update_domain(
                         "Cannot switch domain to production while a Deep Mode scan is active.",
                     )
 
-            row = await conn.fetchrow(
+            await conn.execute(
                 """
                 update public.domains
                 set environment = $3::public.environment,
                     next_scan_at = $4,
                     updated_at = now()
                 where id = $1::uuid and workspace_id = $2::uuid
-                returning
-                  id, name, environment, verification_status, verified_at,
-                  verification_method, verification_token, consent_version,
-                  consent_at, next_scan_at, created_at, updated_at
                 """,
                 parsed_id,
                 workspace.workspace_id,
                 new_env,
                 new_next_scan,
             )
-            assert row is not None
             await _write_audit(
                 conn,
                 workspace_id=workspace.workspace_id,
@@ -392,7 +412,11 @@ async def update_domain(
                 ip=client_ip,
                 metadata={"environment": new_env},
             )
-    return _domain_from_row(row)
+        domain = await _fetch_domain_out(
+            conn, domain_id=parsed_id, workspace_id=workspace.workspace_id
+        )
+    assert domain is not None
+    return domain
 
 
 @router.delete("/{domain_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -857,5 +881,183 @@ async def delete_domain_auth_config(
                 resource_id=parsed_id,
                 ip=client_ip,
                 metadata={},
+            )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{domain_id}/repo", response_model=DomainOut)
+async def link_domain_repo(
+    domain_id: str,
+    payload: DomainRepoLinkIn,
+    request: Request,
+    user_id: str = Depends(get_current_user_id),
+) -> DomainOut:
+    parsed_id = parse_uuid(domain_id, field_name="domain_id")
+    parsed_repo_conn_id = (
+        parse_uuid(payload.repo_connection_id, field_name="repo_connection_id")
+        if payload.repo_connection_id
+        else None
+    )
+    client_ip = extract_client_ip(request.client.host if request.client else None)
+
+    pool = get_pool(request)
+    async with pool.acquire() as conn:
+        workspace = await resolve_owner_workspace(conn, user_id)
+        async with conn.transaction():
+            domain_row = await conn.fetchrow(
+                """
+                select id, name, verification_status, verified_at
+                from public.domains
+                where id = $1::uuid and workspace_id = $2::uuid
+                for update
+                """,
+                parsed_id,
+                workspace.workspace_id,
+            )
+            if domain_row is None:
+                raise ApiError(404, "NOT_FOUND", "Domain not found.")
+            if domain_row["verification_status"] != "verified" or domain_row["verified_at"] is None:
+                raise ApiError(
+                    422,
+                    "DOMAIN_NOT_VERIFIED",
+                    "Verify domain ownership before linking a repository.",
+                    {"domain_id": parsed_id},
+                )
+
+            if parsed_repo_conn_id is not None:
+                repo_row = await conn.fetchrow(
+                    """
+                    select rc.id, rc.repo_full_name, rc.status, gi.status as gi_status
+                    from public.repo_connections rc
+                    left join public.github_installations gi on gi.id = rc.github_installation_id
+                    where rc.id = $1::uuid and rc.workspace_id = $2::uuid
+                    """,
+                    parsed_repo_conn_id,
+                    workspace.workspace_id,
+                )
+            else:
+                repo_row = await conn.fetchrow(
+                    """
+                    select rc.id, rc.repo_full_name, rc.status, gi.status as gi_status
+                    from public.repo_connections rc
+                    left join public.github_installations gi on gi.id = rc.github_installation_id
+                    where rc.workspace_id = $1::uuid
+                      and rc.installation_id = $2
+                      and rc.repo_id = $3
+                    """,
+                    workspace.workspace_id,
+                    payload.installation_id,
+                    payload.repo_id,
+                )
+
+            if repo_row is None:
+                raise ApiError(404, "NOT_FOUND", "Repository connection not found.")
+            if repo_row["status"] != "connected":
+                raise ApiError(
+                    409,
+                    "REPO_DISCONNECTED",
+                    "This repository connection is disconnected. Reconnect GitHub first.",
+                )
+            if repo_row["gi_status"] == "suspended":
+                raise ApiError(
+                    409,
+                    "INSTALLATION_SUSPENDED",
+                    "GitHub App installation is suspended on GitHub.",
+                )
+            if repo_row["gi_status"] == "disconnected":
+                raise ApiError(
+                    409,
+                    "INSTALLATION_DISCONNECTED",
+                    "GitHub App installation is disconnected.",
+                )
+
+            repo_conn_id = str(repo_row["id"])
+            await conn.execute(
+                """
+                update public.domains
+                set repo_connection_id = $3::uuid, updated_at = now()
+                where id = $1::uuid and workspace_id = $2::uuid
+                """,
+                parsed_id,
+                workspace.workspace_id,
+                repo_conn_id,
+            )
+            await _write_audit(
+                conn,
+                workspace_id=workspace.workspace_id,
+                actor_user_id=user_id,
+                action="domain.repo_linked",
+                resource_type="domain",
+                resource_id=parsed_id,
+                ip=client_ip,
+                metadata={
+                    "domain_name": str(domain_row["name"]),
+                    "repo_connection_id": repo_conn_id,
+                    "repo_full_name": str(repo_row["repo_full_name"]),
+                },
+            )
+        domain = await _fetch_domain_out(
+            conn, domain_id=parsed_id, workspace_id=workspace.workspace_id
+        )
+
+    assert domain is not None
+    logger.info(
+        "domain repository linked",
+        extra={
+            "workspace_id": workspace.workspace_id,
+            "domain_id": parsed_id,
+            "repo_connection_id": repo_conn_id,
+        },
+    )
+    return domain
+
+
+@router.delete("/{domain_id}/repo", status_code=status.HTTP_204_NO_CONTENT)
+async def unlink_domain_repo(
+    domain_id: str,
+    request: Request,
+    user_id: str = Depends(get_current_user_id),
+) -> Response:
+    parsed_id = parse_uuid(domain_id, field_name="domain_id")
+    client_ip = extract_client_ip(request.client.host if request.client else None)
+
+    pool = get_pool(request)
+    async with pool.acquire() as conn:
+        workspace = await resolve_owner_workspace(conn, user_id)
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                """
+                select id, name, repo_connection_id
+                from public.domains
+                where id = $1::uuid and workspace_id = $2::uuid
+                for update
+                """,
+                parsed_id,
+                workspace.workspace_id,
+            )
+            if row is None:
+                raise ApiError(404, "NOT_FOUND", "Domain not found.")
+            prev_repo_id = str(row["repo_connection_id"]) if row["repo_connection_id"] else None
+            await conn.execute(
+                """
+                update public.domains
+                set repo_connection_id = null, updated_at = now()
+                where id = $1::uuid and workspace_id = $2::uuid
+                """,
+                parsed_id,
+                workspace.workspace_id,
+            )
+            await _write_audit(
+                conn,
+                workspace_id=workspace.workspace_id,
+                actor_user_id=user_id,
+                action="domain.repo_unlinked",
+                resource_type="domain",
+                resource_id=parsed_id,
+                ip=client_ip,
+                metadata={
+                    "domain_name": str(row["name"]),
+                    "previous_repo_connection_id": prev_repo_id,
+                },
             )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

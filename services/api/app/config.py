@@ -28,6 +28,16 @@ class Settings(BaseSettings):
     # Active Rules of Engagement version recorded during domain consent.
     consent_version: str = "2026-11-v1"
 
+    # GitHub App & webhooks (plan.md §11.1, §12.2). Server-only secrets.
+    github_app_id: str | None = None
+    github_app_slug: str | None = None
+    github_app_private_key: str | None = None
+    github_client_id: str | None = None
+    github_client_secret: str | None = None
+    github_webhook_secret: str | None = None
+    github_api_base_url: str = "https://api.github.com"
+    github_webhook_max_bytes: int = 1_048_576
+
     sentry_dsn: str | None = None
 
 

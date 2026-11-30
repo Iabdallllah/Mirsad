@@ -10,7 +10,12 @@ import os
 import pytest
 from cryptography.exceptions import InvalidTag
 
-from app.crypto import decrypt_auth_secret, encrypt_auth_secret
+from app.crypto import (
+    decrypt_auth_secret,
+    decrypt_github_secret,
+    encrypt_auth_secret,
+    encrypt_github_secret,
+)
 from app.errors import ApiError
 from app.logging import JsonSanitizingFormatter
 
@@ -23,6 +28,8 @@ CANARIES = {
     "jwt": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJDQU5BUllfQVBJX0pXVCJ9.c2lnbmF0dXJl",
     "api": "sk_live_CANARYAPI9f3a7c1e5b2d",
     "github": "ghp_CANARYGITHUB9f3a7c1e5b2d4a6c",
+    "github_install": "ghs_CANARYINSTALL9f3a7c1e5b2d4a6c",
+    "github_pat": "github_pat_CANARYPAT9f3a7c1e5b2d4a6c8e0f",
     "aws": "AKIA9F3A7C1E5B2D4A6C",
     "email": "canary.api.7f3a9c1d@example.com",
     "phone": "+15550123456",
@@ -61,6 +68,36 @@ def test_encrypt_decrypt_roundtrip_and_aad_binding() -> None:
         )
 
 
+def test_github_secret_encrypt_decrypt_and_workspace_aad_binding() -> None:
+    encrypted = encrypt_github_secret(
+        "whsec_canary_github_secret",
+        raw_key=TEST_KEY,
+        workspace_id="ws-1",
+        installation_id=4242,
+        credential_type="webhook_secret",
+    )
+    assert "whsec_canary_github_secret" not in encrypted
+    assert encrypted.startswith("v1:")
+
+    decrypted = decrypt_github_secret(
+        encrypted,
+        raw_key=TEST_KEY,
+        workspace_id="ws-1",
+        installation_id=4242,
+        credential_type="webhook_secret",
+    )
+    assert decrypted == "whsec_canary_github_secret"
+
+    with pytest.raises(InvalidTag):
+        decrypt_github_secret(
+            encrypted,
+            raw_key=TEST_KEY,
+            workspace_id="ws-2",
+            installation_id=4242,
+            credential_type="webhook_secret",
+        )
+
+
 def test_missing_encryption_key_fails_closed_503() -> None:
     with pytest.raises(ApiError) as exc:
         encrypt_auth_secret(
@@ -90,7 +127,8 @@ def test_api_structured_log_canary_zero_leak() -> None:
                 f"password={CANARIES['password']} "
                 f"Cookie: session={CANARIES['cookie']} "
                 f"jwt={CANARIES['jwt']} "
-                f"gh={CANARIES['github']} aws={CANARIES['aws']} "
+                f"gh={CANARIES['github']} ghs={CANARIES['github_install']} "
+                f"pat={CANARIES['github_pat']} aws={CANARIES['aws']} "
                 f"phone={CANARIES['phone']} card={CANARIES['card']} "
                 "-----BEGIN RSA PRIVATE KEY-----\n"
                 f"{CANARIES['private_key']}\n"
