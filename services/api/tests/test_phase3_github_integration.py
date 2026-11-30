@@ -214,6 +214,16 @@ async def test_workspace_rename_and_github_installation_repo_linking_flow(
             f"/api/v1/github/installations/{inst_record_id}/sync", headers=other_headers
         )
     ).status_code == 404
+    # Even when GitHub App credentials are unconfigured, authorization runs first -> 404 (not 503)
+    integration_app.state.github_client = None  # type: ignore[attr-defined]
+    try:
+        assert (
+            await integration_client.post(
+                f"/api/v1/github/installations/{inst_record_id}/sync", headers=other_headers
+            )
+        ).status_code == 404
+    finally:
+        integration_app.state.github_client = stub  # type: ignore[attr-defined]
     assert (
         await integration_client.delete(
             f"/api/v1/github/installations/{inst_record_id}", headers=other_headers

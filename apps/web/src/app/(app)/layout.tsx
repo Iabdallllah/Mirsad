@@ -72,9 +72,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 scansLimit={scansLimit}
               />
             </MobileDrawer>
-            <p className="font-display text-lg font-bold text-text">Mirsad</p>
+            <p className="shrink-0 font-display text-lg font-bold text-text">Mirsad</p>
             {domainOptions.length > 0 ? (
-              <div className="ml-auto">
+              <div className="ml-auto min-w-0 max-w-[55%]">
                 <Suspense fallback={null}>
                   <DomainSelector domains={domainOptions} compact />
                 </Suspense>

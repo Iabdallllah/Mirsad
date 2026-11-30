@@ -75,7 +75,12 @@ export function DiffViewer({
         ) : null}
       </div>
 
-      <div className="max-w-full overflow-x-auto">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Unified diff"
+        className="max-w-full overflow-x-auto"
+      >
         <pre className="m-0 py-2 font-mono text-xs leading-relaxed">
           {lines.map((line) => (
             <div

@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
 import { Button, ButtonLink } from "@/components/ui/button";
 
 type ErrorStateProps = {
@@ -24,6 +25,9 @@ export function ErrorState({
   onRetry,
   retryHref,
 }: ErrorStateProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+
   return (
     <div
       role="alert"
@@ -50,7 +54,16 @@ export function ErrorState({
         </div>
       ) : retryHref ? (
         <div>
-          <ButtonLink href={retryHref} variant="secondary">
+          <ButtonLink
+            href={retryHref}
+            variant="secondary"
+            onClick={(event) => {
+              if (pathname === retryHref) {
+                event.preventDefault();
+                router.refresh();
+              }
+            }}
+          >
             Retry
           </ButtonLink>
         </div>

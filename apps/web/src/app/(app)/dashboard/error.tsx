@@ -1,5 +1,7 @@
 "use client";
 
+import { startTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -13,6 +15,8 @@ export default function DashboardError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const router = useRouter();
+
   return (
     <div role="alert" className="rounded-lg border border-critical/40 bg-surface-1 p-6">
       <h1 className="text-xl font-semibold text-text">Dashboard could not load</h1>
@@ -24,7 +28,15 @@ export default function DashboardError({
         <p className="mt-2 font-mono text-xs text-text-muted">Request ID: {error.digest}</p>
       ) : null}
       <div className="mt-4">
-        <Button type="button" onClick={reset}>
+        <Button
+          type="button"
+          onClick={() => {
+            startTransition(() => {
+              router.refresh();
+              reset();
+            });
+          }}
+        >
           Retry
         </Button>
       </div>
