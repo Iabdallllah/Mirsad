@@ -360,3 +360,36 @@ def test_blue_system_prompt_specifies_compact_json_schema() -> None:
         assert f'"{field_name}"' in _BLUE_SYSTEM_PROMPT
     for edit_field in ProposedFileEdit.model_fields:
         assert f'"{edit_field}"' in _BLUE_SYSTEM_PROMPT
+
+
+async def test_blue_agent_includes_line_numbers_in_prompt_files_only() -> None:
+    lines = "\n".join([f"line_{i} = {i}" for i in range(1, 6)]) + "\n"
+    fake_gh = FakeGitHubPRClient(
+        files={"app/items.py": RepoFileContent(path="app/items.py", sha="sha-1", text=lines)}
+    )
+    seen_requests: list[LLMRequest] = []
+
+    def responder(req: LLMRequest) -> dict[str, object]:
+        seen_requests.append(req)
+        return {
+            "pr_title": "Update line 4 value",
+            "commit_message": "Update line_4 value cleanly",
+            "explanation": "Replaces line_4 assignment cleanly.",
+            "testing_instructions": "Run pytest on items module.",
+            "edits": [
+                {
+                    "path": "app/items.py",
+                    "unified_diff": "@@ -4,1 +4,1 @@\n-line_4 = 4\n+line_4 = 42\n",
+                }
+            ],
+        }
+
+    router = LLMRouter(
+        providers=[MockLLMProvider(default_response=responder)],
+        budget=LLMBudget(max_tokens=10_000, max_calls=2),
+    )
+    res = await BlueAgent(router=router, github_client=fake_gh).run(_patch_ctx())
+    assert res.generation_status == "completed"
+    prompt_files = json.loads(seen_requests[0].payload_json)["data"]["files"]
+    assert "4: line_4 = 4\n" in prompt_files["app/items.py"]
+    assert "line_4 = 42\n" in fake_gh.updated_files[0]["content"]
