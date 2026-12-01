@@ -258,3 +258,82 @@ def test_production_config_forbids_mock_missing_path_and_missing_credentials(
 
     with pytest.raises(ValueError, match="LITELLM_CONFIG_PATH"):
         asyncio.run(run(settings))
+
+
+def test_config_loads_output_token_cap_reasoning_effort_and_openrouter_zdr(
+    tmp_path: Path,
+) -> None:
+    path = _write(
+        tmp_path,
+        {
+            "providers": [
+                _provider(
+                    max_output_tokens=900,
+                    reasoning_effort="low",
+                    extra_body={"provider": {"allow_fallbacks": False}},
+                ),
+                {
+                    "name": "groq",
+                    "kind": "litellm",
+                    "model": "groq/qwen/qwen3.8-27b",
+                    "api_key_env": "GROQ_API_KEY",
+                    "zdr": True,
+                    "no_training": True,
+                    "max_output_tokens": 800,
+                    "reasoning_effort": None,
+                },
+            ]
+        },
+    )
+    specs = load_provider_specs(path)
+    providers = build_providers(
+        specs,
+        environ={
+            "OPENROUTER_API_KEY": "or-secret",
+            "GROQ_API_KEY": "groq-secret",
+        },
+    )
+
+    assert len(providers) == 2
+    first, second = providers
+    assert isinstance(first, LiteLLMProvider)
+    assert isinstance(second, LiteLLMProvider)
+    assert first._max_output_tokens == 900
+    assert first._reasoning_effort == "low"
+    assert first._extra_body == {
+        "provider": {"allow_fallbacks": False, "zdr": True}
+    }
+    assert second._max_output_tokens == 800
+    assert second._reasoning_effort is None
+    assert second._extra_body is None
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"max_output_tokens": 0},
+        {"max_output_tokens": True},
+        {"max_output_tokens": 10_000},
+        {"reasoning_effort": "bogus"},
+    ],
+)
+def test_invalid_output_token_cap_or_reasoning_effort_is_rejected(
+    overrides: dict[str, object],
+) -> None:
+    with pytest.raises(ValueError):
+        ProviderSpec.from_mapping(_provider(**overrides))
+
+
+def test_openrouter_always_enforces_zdr_true_even_without_extra_body() -> None:
+    from mirsad_worker.llm import ProviderTerms
+
+    provider = LiteLLMProvider(
+        name="openrouter",
+        model="openrouter/deepseek/deepseek-chat",
+        terms=ProviderTerms(zero_data_retention=True, no_training=True),
+        api_key="or-key",
+        extra_body={"provider": {"zdr": False, "order": ["DeepSeek"]}},
+    )
+    assert provider._extra_body == {
+        "provider": {"zdr": True, "order": ["DeepSeek"]}
+    }

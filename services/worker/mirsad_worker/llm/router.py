@@ -169,10 +169,12 @@ class LLMRouter:
                 attempts += 1
                 try:
                     completion = await provider.complete(request)
-                except LLMProviderError:
+                except LLMProviderError as exc:
                     self._provider_failures += 1
-                    self.budget.record(LLMUsage(0, 0, cost_usd=None))
-                    last_reason = f"provider {provider.name} failed"
+                    self.budget.record(
+                        exc.usage if exc.usage is not None else LLMUsage(0, 0, cost_usd=None)
+                    )
+                    last_reason = f"provider {provider.name} failed ({exc.reason})"
                     if self.budget.capped:
                         break
                     if attempt + 1 < self.max_attempts_per_provider:
