@@ -6,6 +6,7 @@ from .blue import (
     BLUE_PHASE_SEQUENCE,
     BlueAgent,
     BlueAgentResult,
+    BluePatchEdit,
     BluePatchProposal,
     PatchTargetContext,
 )
@@ -23,6 +24,7 @@ __all__ = [
     "BLUE_PHASE_SEQUENCE",
     "BlueAgent",
     "BlueAgentResult",
+    "BluePatchEdit",
     "BluePatchProposal",
     "PHASE_SEQUENCE",
     "PatchTargetContext",
