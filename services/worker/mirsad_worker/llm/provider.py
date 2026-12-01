@@ -13,6 +13,7 @@ default provider used by the test suite.
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -169,7 +170,13 @@ class MockLLMProvider:
         prompt_tokens: int | None = None,
         completion_tokens: int | None = None,
         cost_usd: float | None = 0.0,
+        app_env: str | None = None,
     ) -> None:
+        resolved_env = (
+            app_env if app_env is not None else os.environ.get("APP_ENV", "")
+        ).strip().lower()
+        if resolved_env == "production":
+            raise ValueError("MockLLMProvider is forbidden when APP_ENV=production")
         if prompt_tokens is not None and prompt_tokens < 0:
             raise ValueError("prompt_tokens cannot be negative")
         if completion_tokens is not None and completion_tokens < 0:
@@ -191,6 +198,8 @@ class MockLLMProvider:
         self.requests: list[LLMRequest] = []
 
     async def complete(self, request: LLMRequest) -> LLMCompletion:
+        if os.environ.get("APP_ENV", "").strip().lower() == "production":
+            raise ValueError("MockLLMProvider is forbidden when APP_ENV=production")
         index = self.calls
         self.calls += 1
         self.requests.append(request)

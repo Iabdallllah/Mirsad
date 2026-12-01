@@ -49,7 +49,11 @@ def default_llm_router_factory(settings: WorkerSettings) -> LLMRouter:
         max_calls=settings.effective_max_llm_calls,
         max_seconds=settings.effective_max_duration_sec,
     )
-    return build_router_from_config(settings.litellm_config_path, budget=budget)
+    return build_router_from_config(
+        settings.litellm_config_path,
+        budget=budget,
+        app_env=settings.app_env,
+    )
 
 
 def default_github_client_factory(settings: WorkerSettings) -> GitHubPRClient:
@@ -116,6 +120,12 @@ class WorkerConsumer:
         self._stop_event = asyncio.Event()
         self._active_tasks: set[asyncio.Task[None]] = set()
         self._semaphore = asyncio.Semaphore(settings.effective_concurrency)
+        if (
+            settings.app_env.strip().lower() == "production"
+            and llm_router_factory is default_llm_router_factory
+        ):
+            # Fail closed on startup if production LLM config is missing, mock, or unauthenticated.
+            llm_router_factory(settings)
 
     @property
     def worker_id(self) -> str:
