@@ -20,6 +20,6 @@ RUN uv sync --frozen --no-dev
 
 RUN groupadd --gid 10001 mirsad && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin mirsad \
     && chown -R mirsad:mirsad /app
-USER mirsad
+USER 10001:10001
 
 CMD ["python", "-m", "mirsad_worker"]
