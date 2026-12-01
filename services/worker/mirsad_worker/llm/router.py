@@ -103,6 +103,7 @@ class LLMRouter:
     max_attempts_per_provider: int = 2
     backoff_base_seconds: float = 0.25
     max_backoff_seconds: float = 2.0
+    max_retry_after_seconds: float = 30.0
     sleep: Sleeper = asyncio.sleep
     _provider_failures: int = field(default=0, init=False, repr=False)
     _validation_failures: int = field(default=0, init=False, repr=False)
@@ -115,6 +116,8 @@ class LLMRouter:
             raise ValueError("backoff_base_seconds cannot be negative")
         if self.max_backoff_seconds < 0:
             raise ValueError("max_backoff_seconds cannot be negative")
+        if self.max_retry_after_seconds < 0:
+            raise ValueError("max_retry_after_seconds cannot be negative")
 
     @property
     def configured_providers(self) -> tuple[str, ...]:
@@ -175,10 +178,15 @@ class LLMRouter:
                         exc.usage if exc.usage is not None else LLMUsage(0, 0, cost_usd=None)
                     )
                     last_reason = f"provider {provider.name} failed ({exc.reason})"
-                    if self.budget.capped:
+                    if self.budget.capped or not exc.retryable:
                         break
                     if attempt + 1 < self.max_attempts_per_provider:
-                        await self.sleep(self._backoff(attempt))
+                        delay = self._retry_delay(
+                            attempt, retry_after_seconds=exc.retry_after_seconds
+                        )
+                        if delay is None:
+                            break
+                        await self.sleep(delay)
                     continue
                 except Exception as exc:
                     # Adapters are expected to wrap failures, but a bug must
@@ -225,6 +233,21 @@ class LLMRouter:
             self.backoff_base_seconds * (2.0**attempt),
             self.max_backoff_seconds,
         )
+
+    def _retry_delay(
+        self,
+        attempt: int,
+        *,
+        retry_after_seconds: float | None = None,
+    ) -> float | None:
+        delay = self._backoff(attempt)
+        if retry_after_seconds is not None and retry_after_seconds > 0:
+            delay = min(max(delay, retry_after_seconds), self.max_retry_after_seconds)
+        if self.budget.max_seconds is not None:
+            remaining = max(self.budget.max_seconds - self.budget.elapsed_seconds(), 0.0)
+            if delay >= remaining:
+                return None
+        return delay
 
 
 def parse_structured_response(text: str, schema: type[T]) -> T:
