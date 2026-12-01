@@ -684,3 +684,86 @@ async def test_webhook_deduplication_push_pr_state_machine_and_canary_zero_leak(
     formatted = fmt.format(rec)
     assert TEST_WEBHOOK_SECRET not in formatted
     assert canary_token not in formatted
+
+
+async def test_connect_github_installation_rejects_unverified_matching_username(
+    integration_client: AsyncClient,
+    integration_app: object,
+    integration_user: dict[str, str],
+) -> None:
+    """FINDING-01: matching profiles.github_username must never authorize installation linking."""
+
+    headers = _auth(integration_user["token"])
+    matching_username = integration_user["username"]
+    user_inst_id = int(uuid.uuid4().int % 10**8) + 70_000
+    org_inst_id = user_inst_id + 1
+
+    stub = _StubGitHubClient(
+        installations={
+            user_inst_id: GitHubInstallationInfo(
+                installation_id=user_inst_id,
+                account_id=701,
+                account_login=matching_username,
+                account_type="User",
+                repository_selection="all",
+                permissions={"contents": "write", "pull_requests": "write", "metadata": "read"},
+                events=["push", "pull_request"],
+            ),
+            org_inst_id: GitHubInstallationInfo(
+                installation_id=org_inst_id,
+                account_id=702,
+                account_login=matching_username.upper(),
+                account_type="Organization",
+                repository_selection="selected",
+                permissions={"contents": "write", "pull_requests": "write", "metadata": "read"},
+                events=["push", "pull_request"],
+            ),
+        },
+        repos={user_inst_id: [], org_inst_id: []},
+        user_installations={
+            "valid-oauth-code": [user_inst_id],
+            "other-user-oauth-code": [999_999],
+        },
+    )
+    integration_app.state.github_client = stub  # type: ignore[attr-defined]
+    integration_app.state.settings.github_app_slug = "mirsad-test-app"  # type: ignore[attr-defined]
+
+    # Even though profiles.github_username == account_login, missing state/code MUST reject.
+    for payload in (
+        {"installation_id": user_inst_id},
+        {"installation_id": user_inst_id, "state": "   ", "code": "   "},
+        {"installation_id": org_inst_id},
+    ):
+        resp = await integration_client.post(
+            "/api/v1/github/installations",
+            headers=headers,
+            json=payload,
+        )
+        assert resp.status_code == 403, resp.text
+        assert resp.json()["error"]["code"] == "INSTALLATION_OWNERSHIP_UNVERIFIED"
+
+    # Tampered state must be rejected with 403.
+    bad_state = await integration_client.post(
+        "/api/v1/github/installations",
+        headers=headers,
+        json={"installation_id": user_inst_id, "state": "v1.tampered.0000"},
+    )
+    assert bad_state.status_code == 403
+
+    # OAuth code that does not cover the requested installation_id must be rejected with 403.
+    wrong_code = await integration_client.post(
+        "/api/v1/github/installations",
+        headers=headers,
+        json={"installation_id": user_inst_id, "code": "other-user-oauth-code"},
+    )
+    assert wrong_code.status_code == 403
+    assert wrong_code.json()["error"]["code"] == "FORBIDDEN"
+
+    # Verified OAuth code exchange covering the installation_id succeeds.
+    ok_code = await integration_client.post(
+        "/api/v1/github/installations",
+        headers=headers,
+        json={"installation_id": user_inst_id, "code": "valid-oauth-code"},
+    )
+    assert ok_code.status_code == 201, ok_code.text
+    assert ok_code.json()["installation_id"] == user_inst_id
