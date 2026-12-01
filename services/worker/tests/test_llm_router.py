@@ -287,3 +287,243 @@ def test_priority_and_action_are_constrained() -> None:
             ),
             TriageResponse,
         )
+
+
+@pytest.mark.asyncio
+async def test_litellm_provider_clamps_tokens_passes_zdr_and_rejects_length_truncation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import types
+
+    from mirsad_worker.llm import LiteLLMProvider
+
+    captured_calls: list[dict[str, object]] = []
+    call_responses: list[dict[str, object]] = [
+        {
+            "choices": [
+                {
+                    "finish_reason": "length",
+                    "message": {"content": '{"decisions":[],"summary":"truncated'},
+                }
+            ],
+            "usage": {"prompt_tokens": 50, "completion_tokens": 25},
+        },
+        {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {"content": json.dumps(_valid_response())},
+                }
+            ],
+            "usage": {"prompt_tokens": 55, "completion_tokens": 30},
+        },
+    ]
+
+    async def fake_acompletion(**kwargs: object) -> dict[str, object]:
+        captured_calls.append(dict(kwargs))
+        return call_responses[len(captured_calls) - 1]
+
+    fake_litellm = types.SimpleNamespace(
+        suppress_debug_info=False,
+        acompletion=fake_acompletion,
+        completion_cost=lambda **_: 0.001,
+    )
+    monkeypatch.setitem(sys.modules, "litellm", fake_litellm)
+
+    provider = LiteLLMProvider(
+        name="openrouter",
+        model="openrouter/deepseek/deepseek-chat",
+        terms=ProviderTerms(True, True),
+        api_key="or-secret",
+        max_output_tokens=900,
+        reasoning_effort="low",
+    )
+    budget = LLMBudget(max_calls=5, max_tokens=10_000)
+    router = _router(
+        provider,
+        budget=budget,
+        max_attempts_per_provider=2,
+        backoff_base_seconds=0.0,
+    )
+
+    req = LLMRequest.build(
+        system_prompt=SYSTEM_PROMPT,
+        untrusted=UNTRUSTED,
+        max_output_tokens=2_000,
+    )
+    result = await router.complete_structured(req, TriageResponse)
+
+    assert len(captured_calls) == 2
+    assert captured_calls[0]["max_tokens"] == 900
+    assert captured_calls[0]["reasoning_effort"] == "low"
+    assert captured_calls[0]["drop_params"] is True
+    assert captured_calls[0]["extra_body"] == {"provider": {"zdr": True}}
+    assert result.attempts == 2
+    assert result.telemetry.provider_failures == 1
+    assert result.telemetry.calls == 2
+    assert result.telemetry.prompt_tokens == 105
+    assert result.telemetry.completion_tokens == 55
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("exc_cls_name", "status_code"),
+    [
+        ("BadRequestError", 400),
+        ("AuthenticationError", 401),
+        ("PermissionDeniedError", 403),
+        ("NotFoundError", 404),
+    ],
+)
+async def test_litellm_provider_suppresses_banner_and_fails_fast_on_4xx(
+    monkeypatch: pytest.MonkeyPatch,
+    exc_cls_name: str,
+    status_code: int,
+) -> None:
+    import sys
+    import types
+
+    from mirsad_worker.llm import LiteLLMProvider
+
+    primary_calls = 0
+    sleeps: list[float] = []
+
+    class FakeHttpError(RuntimeError):
+        def __init__(self, msg: str) -> None:
+            super().__init__(msg)
+            self.status_code = status_code
+
+    FakeHttpError.__name__ = exc_cls_name
+
+    captured_num_retries: list[object] = []
+
+    async def fake_acompletion(**kwargs: object) -> dict[str, object]:
+        nonlocal primary_calls
+        primary_calls += 1
+        captured_num_retries.append(kwargs.get("num_retries"))
+        raise FakeHttpError("sensitive secret fragment must never surface")
+
+    fake_litellm = types.SimpleNamespace(
+        suppress_debug_info=False,
+        acompletion=fake_acompletion,
+    )
+    monkeypatch.setitem(sys.modules, "litellm", fake_litellm)
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    primary = LiteLLMProvider(
+        name="groq",
+        model="groq/openai/gpt-oss-120b",
+        terms=ProviderTerms(True, True),
+        api_key="groq-secret",
+    )
+    fallback = MockLLMProvider([_valid_response()], name="fallback")
+    router = _router(
+        primary,
+        fallback,
+        max_attempts_per_provider=2,
+        sleep=fake_sleep,
+    )
+
+    result = await router.complete_structured(_request(), TriageResponse)
+
+    assert fake_litellm.suppress_debug_info is True
+    assert captured_num_retries == [0]
+    assert primary_calls == 1
+    assert sleeps == []
+    assert result.provider == "fallback"
+    assert result.fallback_used is True
+    assert result.telemetry.provider_failures == 1
+    assert result.telemetry.fallback_switches == 1
+
+
+@pytest.mark.asyncio
+async def test_litellm_provider_and_router_honor_retry_after_on_429(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import types
+
+    from mirsad_worker.llm import LiteLLMProvider
+
+    class RateLimitError(RuntimeError):
+        def __init__(self, msg: str, headers: dict[str, str] | None = None) -> None:
+            super().__init__(msg)
+            self.status_code = 429
+            self.headers = headers
+
+    calls = 0
+    sleeps: list[float] = []
+
+    async def fake_acompletion(**kwargs: object) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RateLimitError("rate limited", headers={"Retry-After": "4.5"})
+        if calls == 2:
+            raise RateLimitError("Please try again in 99.0s")
+        return {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {"content": json.dumps(_valid_response())},
+                }
+            ],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 10},
+        }
+
+    fake_litellm = types.SimpleNamespace(
+        suppress_debug_info=False,
+        acompletion=fake_acompletion,
+        completion_cost=lambda **_: 0.0,
+    )
+    monkeypatch.setitem(sys.modules, "litellm", fake_litellm)
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    provider = LiteLLMProvider(
+        name="groq",
+        model="groq/openai/gpt-oss-120b",
+        terms=ProviderTerms(True, True),
+        api_key="groq-secret",
+    )
+    router = LLMRouter(
+        providers=[provider],
+        budget=LLMBudget(max_calls=5, max_tokens=10_000, max_seconds=60.0),
+        max_attempts_per_provider=3,
+        backoff_base_seconds=0.25,
+        max_backoff_seconds=1.0,
+        max_retry_after_seconds=12.0,
+        sleep=fake_sleep,
+    )
+
+    result = await router.complete_structured(_request(), TriageResponse)
+
+    assert result.attempts == 3
+    assert sleeps == [4.5, 12.0]
+
+    # When retry-after exceeds remaining wall-clock budget, stop retrying without sleeping.
+    sleeps.clear()
+    calls = 0
+
+    class TightClock:
+        def __init__(self) -> None:
+            self.now = 0.0
+
+        def __call__(self) -> float:
+            return self.now
+
+    tight_budget = LLMBudget(max_calls=5, max_tokens=10_000, max_seconds=3.0, clock=TightClock())
+    tight_router = LLMRouter(
+        providers=[provider],
+        budget=tight_budget,
+        max_attempts_per_provider=3,
+        sleep=fake_sleep,
+    )
+    with pytest.raises(LLMUnavailable):
+        await tight_router.complete_structured(_request(), TriageResponse)
+    assert sleeps == []
+    assert calls == 1

@@ -34,7 +34,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 from .budget import LLMBudget
-from .provider import LiteLLMProvider, LLMProvider, MockLLMProvider, ProviderTerms
+from .provider import (
+    ALLOWED_REASONING_EFFORTS,
+    MAX_OUTPUT_TOKENS,
+    LiteLLMProvider,
+    LLMProvider,
+    MockLLMProvider,
+    ProviderTerms,
+)
 from .router import LLMRouter
 
 ProviderKind = Literal["litellm", "mock"]
@@ -48,6 +55,8 @@ _ALLOWED_KEYS = frozenset(
         "zdr",
         "no_training",
         "extra_body",
+        "max_output_tokens",
+        "reasoning_effort",
     }
 )
 
@@ -64,6 +73,8 @@ class ProviderSpec:
     zdr: bool
     no_training: bool
     extra_body: Mapping[str, Any] | None
+    max_output_tokens: int | None = None
+    reasoning_effort: str | None = "low"
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any]) -> ProviderSpec:
@@ -79,6 +90,8 @@ class ProviderSpec:
         zdr = raw.get("zdr")
         no_training = raw.get("no_training")
         extra_body = raw.get("extra_body")
+        max_output_tokens = raw.get("max_output_tokens")
+        reasoning_effort = raw.get("reasoning_effort", "low")
 
         if not isinstance(name, str) or not name:
             raise ValueError("provider name must be a non-empty string")
@@ -94,6 +107,19 @@ class ProviderSpec:
             raise ValueError(f"provider {name} must declare zdr and no_training")
         if extra_body is not None and not isinstance(extra_body, Mapping):
             raise ValueError(f"provider {name} extra_body must be an object")
+        if max_output_tokens is not None and (
+            isinstance(max_output_tokens, bool)
+            or not isinstance(max_output_tokens, int)
+            or not 1 <= max_output_tokens <= MAX_OUTPUT_TOKENS
+        ):
+            raise ValueError(
+                f"provider {name} max_output_tokens must be between 1 and {MAX_OUTPUT_TOKENS}"
+            )
+        if reasoning_effort is not None and (
+            not isinstance(reasoning_effort, str)
+            or reasoning_effort not in ALLOWED_REASONING_EFFORTS
+        ):
+            raise ValueError(f"provider {name} has an unsupported reasoning_effort")
 
         return cls(
             name=name,
@@ -104,6 +130,8 @@ class ProviderSpec:
             zdr=zdr,
             no_training=no_training,
             extra_body=extra_body,
+            max_output_tokens=max_output_tokens,
+            reasoning_effort=reasoning_effort,
         )
 
 
@@ -190,6 +218,8 @@ def build_providers(
                 api_key=api_key,
                 api_base=spec.api_base,
                 extra_body=spec.extra_body,
+                max_output_tokens=spec.max_output_tokens,
+                reasoning_effort=spec.reasoning_effort,
             )
         )
 

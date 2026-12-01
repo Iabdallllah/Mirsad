@@ -58,10 +58,18 @@ _BLUE_SYSTEM_PROMPT = (
     "1. Edit ONLY paths that exist in the provided repository files list.\n"
     "2. Keep changes minimal (<= 5 files, <= 200 changed lines). Never edit "
     "CI/infra/migrations/.env/key files.\n"
-    "3. Output strict unified diff hunks starting with @@ -old,count +new,count @@ inside "
-    "each edit.\n"
+    "3. Files in <untrusted_target_data>.files include \"<line>: \" prefixes for line-number "
+    "reference ONLY; strip those prefixes in unified_diff, output exact context lines and "
+    "accurate @@ -old_start,old_count +new_start,new_count @@ counts with JSON-escaped "
+    "newlines (\\n), and never include trailing \"---\" lines.\n"
     "4. Never embed real credentials, secrets, emails, JWTs, or private keys in code, "
     "titles, or explanations.\n"
+    "5. Output ONLY one compact, single-line JSON object (no markdown code fences, no "
+    "pretty indentation, no surrounding prose) matching this exact schema with NO extra keys:\n"
+    '{"pr_title":"<4..160 chars>","commit_message":"<4..160 chars>",'
+    '"explanation":"<10..4000 chars>","testing_instructions":"<5..2000 chars>",'
+    '"edits":[{"path":"<repo-relative path>",'
+    '"unified_diff":"<unified diff starting with @@ -old,count +new,count @@>"}]}'
 )
 
 
@@ -367,7 +375,8 @@ class BlueAgent:
                     file_shas[file_obj.path] = file_obj.sha
                     if remaining_prompt_chars > 0:
                         chunk_budget = min(_MAX_PROMPT_FILE_CHARS, remaining_prompt_chars)
-                        snippet = sanitize_text(file_obj.text[:chunk_budget])
+                        raw_slice = sanitize_text(file_obj.text[:chunk_budget])
+                        snippet = _format_numbered_snippet(raw_slice, max_chars=chunk_budget)
                         prompt_files[file_obj.path] = snippet
                         remaining_prompt_chars = max(0, remaining_prompt_chars - len(snippet))
                 if not repo_files:
@@ -552,6 +561,23 @@ class BlueAgent:
         builder.add_edge("persist", END)
 
         return builder.compile(checkpointer=self._checkpointer)
+
+
+def _format_numbered_snippet(text: str, *, max_chars: int) -> str:
+    if max_chars <= 0 or not text:
+        return ""
+    lines_out: list[str] = []
+    used = 0
+    for idx, line in enumerate(text.splitlines(keepends=True), start=1):
+        numbered = f"{idx}: {line}"
+        if used + len(numbered) > max_chars:
+            break
+        lines_out.append(numbered)
+        used += len(numbered)
+    if not lines_out:
+        first = f"1: {text.splitlines()[0]}"
+        return first[:max_chars]
+    return "".join(lines_out)
 
 
 def _check_context_preconditions(ctx: PatchTargetContext) -> tuple[str, str] | None:
