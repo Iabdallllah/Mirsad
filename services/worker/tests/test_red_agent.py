@@ -323,3 +323,14 @@ async def test_red_agent_rejects_reuse_and_enforces_egress_policy_on_from_policy
     assert result.coverage.cap_reason is SkipReason.TARGET_UNREACHABLE
     assert "request_error:EGRESS_PRIVATE_ADDRESS_BLOCKED" in result.coverage.notes
     assert PrivateAddressBlocked.__name__ != ""
+
+
+def test_red_triage_system_prompt_specifies_priority_polarity_and_compact_json() -> None:
+    from mirsad_worker.agents.red import _RED_TRIAGE_SYSTEM_PROMPT
+    from mirsad_worker.llm.provider import MAX_SYSTEM_PROMPT_CHARS
+
+    assert len(_RED_TRIAGE_SYSTEM_PROMPT) <= MAX_SYSTEM_PROMPT_CHARS
+    assert "1 = highest urgency / patch first, 5 = lowest urgency" in _RED_TRIAGE_SYSTEM_PROMPT
+    assert "single-line JSON" in _RED_TRIAGE_SYSTEM_PROMPT
+    assert "no markdown code fences" in _RED_TRIAGE_SYSTEM_PROMPT
+    assert "every input finding_id" in _RED_TRIAGE_SYSTEM_PROMPT
