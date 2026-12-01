@@ -59,9 +59,15 @@ _BLUE_SYSTEM_PROMPT = (
     "2. Keep changes minimal (<= 5 files, <= 200 changed lines). Never edit "
     "CI/infra/migrations/.env/key files.\n"
     "3. Output strict unified diff hunks starting with @@ -old,count +new,count @@ inside "
-    "each edit.\n"
+    "each edit, with exact context lines and JSON-escaped newlines (\\n).\n"
     "4. Never embed real credentials, secrets, emails, JWTs, or private keys in code, "
     "titles, or explanations.\n"
+    "5. Output ONLY one compact, single-line JSON object (no markdown code fences, no "
+    "pretty indentation, no surrounding prose) matching this exact schema with NO extra keys:\n"
+    '{"pr_title":"<4..160 chars>","commit_message":"<4..160 chars>",'
+    '"explanation":"<10..4000 chars>","testing_instructions":"<5..2000 chars>",'
+    '"edits":[{"path":"<repo-relative path>",'
+    '"unified_diff":"<unified diff starting with @@ -old,count +new,count @@>"}]}'
 )
 
 

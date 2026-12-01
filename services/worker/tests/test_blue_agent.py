@@ -345,3 +345,18 @@ async def test_blue_agent_blocks_malicious_protected_file_diff_before_pr() -> No
     assert result.error_code == "protected_file"
     assert not fake_gh.created_prs
     assert not fake_gh.updated_files
+
+
+def test_blue_system_prompt_specifies_compact_json_schema() -> None:
+    from mirsad_worker.agents.blue import _BLUE_SYSTEM_PROMPT, BluePatchProposal
+    from mirsad_worker.llm.provider import MAX_SYSTEM_PROMPT_CHARS
+    from mirsad_worker.patch_guard import ProposedFileEdit
+
+    assert len(_BLUE_SYSTEM_PROMPT) <= MAX_SYSTEM_PROMPT_CHARS
+    assert "single-line JSON" in _BLUE_SYSTEM_PROMPT
+    assert "no markdown code fences" in _BLUE_SYSTEM_PROMPT
+    assert "no extra keys" in _BLUE_SYSTEM_PROMPT.lower()
+    for field_name in BluePatchProposal.model_fields:
+        assert f'"{field_name}"' in _BLUE_SYSTEM_PROMPT
+    for edit_field in ProposedFileEdit.model_fields:
+        assert f'"{edit_field}"' in _BLUE_SYSTEM_PROMPT
