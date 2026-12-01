@@ -134,19 +134,28 @@ def load_provider_specs(path: str | Path) -> tuple[ProviderSpec, ...]:
     return tuple(specs)
 
 
+def _is_production(app_env: str | None, environ: Mapping[str, str]) -> bool:
+    raw = app_env if app_env is not None else environ.get("APP_ENV", "")
+    return str(raw).strip().lower() == "production"
+
+
 def build_providers(
     specs: Sequence[ProviderSpec],
     *,
     environ: Mapping[str, str] | None = None,
     byok: Mapping[str, str] | None = None,
+    app_env: str | None = None,
 ) -> tuple[LLMProvider, ...]:
     """Build the ordered provider chain, skipping entries without credentials.
 
     ``byok`` keys are customer-supplied secrets. They override environment
-    keys for the named provider and are never logged or persisted.
+    keys for the named provider and are never logged or persisted. When
+    ``APP_ENV=production``, ``mock`` providers are strictly forbidden and at
+    least one real provider with credentials is required (fail-closed).
     """
 
     environment = os.environ if environ is None else environ
+    is_prod = _is_production(app_env, environment)
     overrides = byok or {}
     providers: list[LLMProvider] = []
 
@@ -158,7 +167,11 @@ def build_providers(
         terms.require_approved(spec.name)
 
         if spec.kind == "mock":
-            providers.append(MockLLMProvider(name=spec.name, model=spec.model))
+            if is_prod:
+                raise ValueError(
+                    f"MockLLMProvider ({spec.name}) is forbidden when APP_ENV=production"
+                )
+            providers.append(MockLLMProvider(name=spec.name, model=spec.model, app_env=app_env))
             continue
 
         raw_byok = overrides.get(spec.name)
@@ -180,6 +193,12 @@ def build_providers(
             )
         )
 
+    if is_prod and not any(isinstance(provider, LiteLLMProvider) for provider in providers):
+        raise ValueError(
+            "At least one real LLM provider with valid credentials is required "
+            "when APP_ENV=production"
+        )
+
     return tuple(providers)
 
 
@@ -189,19 +208,32 @@ def build_router_from_config(
     budget: LLMBudget | None = None,
     environ: Mapping[str, str] | None = None,
     byok: Mapping[str, str] | None = None,
+    app_env: str | None = None,
 ) -> LLMRouter:
-    """Build an ``LLMRouter`` from ``LITELLM_CONFIG_PATH`` or deterministic empty chain."""
+    """Build an ``LLMRouter`` from ``LITELLM_CONFIG_PATH`` or deterministic empty chain.
+
+    Fails closed when ``APP_ENV=production`` if ``LITELLM_CONFIG_PATH`` is missing,
+    declares a mock provider, or resolves zero providers with valid credentials.
+    """
 
     resolved_budget = budget or LLMBudget()
     environment = os.environ if environ is None else environ
+    is_prod = _is_production(app_env, environment)
     resolved_path = (
         config_path
         if config_path is not None
         else environment.get("LITELLM_CONFIG_PATH")
     )
-    if not resolved_path:
+    if not resolved_path or (isinstance(resolved_path, str) and not resolved_path.strip()):
+        if is_prod:
+            raise ValueError(
+                "LITELLM_CONFIG_PATH must be configured with real LLM credentials "
+                "when APP_ENV=production"
+            )
         return LLMRouter(providers=(), budget=resolved_budget)
 
     specs = load_provider_specs(resolved_path)
-    providers = build_providers(specs, environ=environment, byok=byok)
+    providers = build_providers(
+        specs, environ=environment, byok=byok, app_env=app_env
+    )
     return LLMRouter(providers=providers, budget=resolved_budget)

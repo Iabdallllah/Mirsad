@@ -177,3 +177,84 @@ def test_build_router_from_config_handles_missing_and_mock_configs(tmp_path: Pat
     )
     router = build_router_from_config(environ={"LITELLM_CONFIG_PATH": str(path)})
     assert router.configured_providers == ("mock-primary",)
+
+
+def test_mock_provider_is_forbidden_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValueError, match="forbidden when APP_ENV=production"):
+        MockLLMProvider(app_env="production")
+
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(ValueError, match="forbidden when APP_ENV=production"):
+        MockLLMProvider()
+
+
+def test_production_config_forbids_mock_missing_path_and_missing_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1. Missing LITELLM_CONFIG_PATH fails closed in production.
+    with pytest.raises(ValueError, match="LITELLM_CONFIG_PATH"):
+        build_router_from_config(environ={"APP_ENV": "production"})
+
+    # 2. Mock provider config fails closed in production even alongside a real provider.
+    mixed_path = _write(
+        tmp_path,
+        {
+            "providers": [
+                {
+                    "name": "mock",
+                    "kind": "mock",
+                    "model": "mock/deterministic",
+                    "zdr": True,
+                    "no_training": True,
+                },
+                _provider(),
+            ]
+        },
+    )
+    with pytest.raises(ValueError, match="MockLLMProvider"):
+        build_router_from_config(
+            environ={
+                "APP_ENV": "production",
+                "LITELLM_CONFIG_PATH": str(mixed_path),
+                "OPENROUTER_API_KEY": "real-key-value",
+            }
+        )
+
+    # 3. Real provider config without credentials fails closed in production.
+    real_path = _write(tmp_path, {"providers": [_provider()]})
+    with pytest.raises(ValueError, match="real LLM provider"):
+        build_router_from_config(
+            environ={
+                "APP_ENV": "production",
+                "LITELLM_CONFIG_PATH": str(real_path),
+            }
+        )
+
+    # 4. Real provider config WITH credentials succeeds in production.
+    prod_router = build_router_from_config(
+        environ={
+            "APP_ENV": "PRODUCTION",
+            "LITELLM_CONFIG_PATH": str(real_path),
+            "OPENROUTER_API_KEY": "real-key-value",
+        }
+    )
+    assert prod_router.configured_providers == ("openrouter",)
+
+    # 5. Startup entrypoint and default router factory fail closed in production.
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("LITELLM_CONFIG_PATH", raising=False)
+    from mirsad_worker.__main__ import run
+    from mirsad_worker.config import WorkerSettings
+    from mirsad_worker.consumer import WorkerConsumer, default_llm_router_factory
+
+    settings = WorkerSettings(app_env="production", litellm_config_path=None, _env_file=None)  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="LITELLM_CONFIG_PATH"):
+        default_llm_router_factory(settings)
+
+    with pytest.raises(ValueError, match="LITELLM_CONFIG_PATH"):
+        WorkerConsumer(store=object(), settings=settings)  # type: ignore[arg-type]
+
+    import asyncio
+
+    with pytest.raises(ValueError, match="LITELLM_CONFIG_PATH"):
+        asyncio.run(run(settings))

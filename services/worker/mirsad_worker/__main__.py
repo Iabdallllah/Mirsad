@@ -10,7 +10,7 @@ import sys
 import asyncpg
 
 from mirsad_worker.config import WorkerSettings
-from mirsad_worker.consumer import WorkerConsumer
+from mirsad_worker.consumer import WorkerConsumer, default_llm_router_factory
 from mirsad_worker.logging import configure_worker_logging
 from mirsad_worker.queue import ScanQueueStore
 
@@ -20,6 +20,13 @@ logger = logging.getLogger("mirsad.worker")
 async def run(settings: WorkerSettings | None = None) -> int:
     resolved_settings = settings or WorkerSettings()
     configure_worker_logging()
+
+    if resolved_settings.app_env.strip().lower() == "production":
+        try:
+            default_llm_router_factory(resolved_settings)
+        except ValueError as exc:
+            logger.error("Production LLM startup check failed: %s", exc)
+            raise
 
     if not resolved_settings.database_url:
         logger.error("DATABASE_URL is required for worker queue consumption.")

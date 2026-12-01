@@ -377,54 +377,54 @@ async def connect_github_installation(
     request: Request,
     user_id: str = Depends(get_current_user_id),
 ) -> GitHubInstallationOut:
-    github_client = resolve_github_client(request, required=True)
-    assert github_client is not None
     settings = request.app.state.settings
     client_ip = extract_client_ip(request.client.host if request.client else None)
 
     pool = get_pool(request)
     async with pool.acquire() as conn:
         workspace = await resolve_owner_workspace(conn, user_id)
-        github_username = await conn.fetchval(
-            "select github_username from public.profiles where id = $1::uuid",
-            user_id,
-        )
+
+    state = payload.state.strip() if payload.state else ""
+    code = payload.code.strip() if payload.code else ""
 
     # Verify the caller is authorized to link this installation_id.
-    if payload.state:
+    # Require cryptographic signed state or verified OAuth code exchange;
+    # never fall back to unverified profiles.github_username text matching.
+    if state:
         signing_key = derive_state_signing_key(
             encryption_key=settings.encryption_key,
             webhook_secret=settings.github_webhook_secret,
             jwt_secret=settings.supabase_jwt_secret,
         )
         verify_github_install_state(
-            payload.state,
+            state,
             workspace_id=workspace.workspace_id,
             user_id=user_id,
             signing_key=signing_key,
         )
-    elif payload.code:
-        accessible_ids = await github_client.list_user_installations(payload.code)
+        github_client = resolve_github_client(request, required=True)
+    elif code:
+        github_client = resolve_github_client(request, required=True)
+        assert github_client is not None
+        accessible_ids = await github_client.list_user_installations(code)
         if payload.installation_id not in accessible_ids:
             raise ApiError(
                 403,
                 "FORBIDDEN",
                 "Authenticated GitHub user does not have access to this installation.",
             )
+    else:
+        raise ApiError(
+            403,
+            "INSTALLATION_OWNERSHIP_UNVERIFIED",
+            (
+                "Signed installation state or GitHub OAuth code is required "
+                "to connect an installation."
+            ),
+        )
 
+    assert github_client is not None
     inst: GitHubInstallationInfo = await github_client.get_installation(payload.installation_id)
-    if not payload.state and not payload.code:
-        if (
-            not isinstance(github_username, str)
-            or not github_username.strip()
-            or github_username.strip().lower() != inst.account_login.strip().lower()
-        ):
-            raise ApiError(
-                403,
-                "INSTALLATION_OWNERSHIP_UNVERIFIED",
-                "Complete GitHub App installation through Settings to verify organization access.",
-            )
-
     repos = await github_client.list_installation_repositories(payload.installation_id)
     inst_status: InstallationStatusLiteral = "suspended" if inst.suspended else "connected"
 

@@ -22,7 +22,7 @@ RUN uv sync --frozen --no-dev
 # Least privilege (plan.md §21 risk 7: non-root containers).
 RUN groupadd --gid 10001 mirsad && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin mirsad \
     && chown -R mirsad:mirsad /app
-USER mirsad
+USER 10001:10001
 
 EXPOSE 8000
 
